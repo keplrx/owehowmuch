@@ -1,0 +1,151 @@
+/* OweHowMuch shared maths. Edit only docs/core.js; `npm run build` copies it to backend/Core.gs.
+   Money is always a whole number of the currency's smallest unit. No floats. */
+var Core = (function () {
+  'use strict';
+
+  // code: [decimal places, symbol]
+  var CURRENCIES = {
+    SGD: [2, 'S$'], MYR: [2, 'RM'], USD: [2, 'US$'], EUR: [2, '€'], GBP: [2, '£'], AUD: [2, 'A$'],
+    JPY: [0, '¥'], KRW: [0, '₩'], TWD: [2, 'NT$'], CNY: [2, 'CN¥'], HKD: [2, 'HK$'],
+    THB: [2, '฿'], IDR: [0, 'Rp'], VND: [0, '₫'], PHP: [2, '₱'], INR: [2, '₹']
+  };
+  var MAX_AMOUNT = 100000000000; // small enough that amount * weight stays exact, see mulDiv
+
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function isInt(n) { return typeof n === 'number' && isFinite(n) && Math.floor(n) === n; }
+  function fail(msg) { var e = new Error(msg); e.code = 'invalid'; throw e; }
+  function sum(o) { return Object.keys(o).reduce(function (t, k) { return t + o[k]; }, 0); }
+
+  /* "1,234.50" -> 123450. Returns null for anything unclear, such as "12,5" or "1.234". */
+  function parseAmount(text, cur) {
+    if (!has(CURRENCIES, cur)) return null;
+    var dp = CURRENCIES[cur][0], s = String(text == null ? '' : text).trim();
+    if (/,/.test(s)) {
+      if (!/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) return null;
+      s = s.replace(/,/g, '');
+    }
+    var m = /^(\d*)(?:\.(\d*))?$/.exec(s);
+    if (!m || (!m[1] && !m[2])) return null;
+    var frac = m[2] || '';
+    if (frac.length > dp) return null;
+    while (frac.length < dp) frac += '0';
+    var digits = ((m[1] || '0') + frac).replace(/^0+(?=\d)/, '');
+    if (digits.length > 12) return null;
+    var n = Number(digits);
+    return n <= MAX_AMOUNT ? n : null;
+  }
+
+  function plain(minor, cur) { // "1234.50", for input boxes
+    var dp = CURRENCIES[cur][0], s = String(Math.abs(minor));
+    while (s.length <= dp) s = '0' + s;
+    return (minor < 0 ? '-' : '') + (dp ? s.slice(0, -dp) + '.' + s.slice(-dp) : s);
+  }
+
+  function format(minor, cur) { // "S$1,234.50"
+    var p = plain(Math.abs(minor), cur).split('.');
+    return (minor < 0 ? '−' : '') + CURRENCIES[cur][1] + p[0].replace(/\B(?=(\d{3})+$)/g, ',') + (p[1] ? '.' + p[1] : '');
+  }
+
+  function hash(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 1000003;
+    return h;
+  }
+
+  /* floor(a*b/c) and the remainder, exact even when a*b would pass 2^53 (weights here total 50,000 at most). */
+  function mulDiv(a, b, c) {
+    var q = Math.floor(a / c), r = a % c;      // a = q*c + r
+    var x = r * b;                              // r < c, so this stays small
+    return [q * b + Math.floor(x / c), x % c];
+  }
+
+  /* Divide total by whole-number weights. Leftover units go to the largest remainders; ties go round the
+     table from a starting point set by the expense id, so the same person isn't always a cent worse off. */
+  function allocate(total, weights, seed) {
+    var ids = Object.keys(weights).filter(function (k) { return weights[k] > 0; }).sort();
+    var all = ids.reduce(function (t, k) { return t + weights[k]; }, 0);
+    if (!all) fail('Nobody is sharing this.');
+    var start = hash(String(seed || '')) % ids.length, left = total, out = {};
+    var rows = ids.map(function (id, i) {
+      var d = mulDiv(total, weights[id], all);
+      out[id] = d[0]; left -= d[0];
+      return { id: id, rem: d[1], turn: (i - start + ids.length) % ids.length };
+    });
+    rows.sort(function (a, b) { return b.rem - a.rem || a.turn - b.turn; });
+    for (var i = 0; i < left; i++) out[rows[i].id] += 1;
+    return out;
+  }
+
+  /* -> {personId: minor}, always summing exactly to total, or throws with a message fit to show. */
+  function split(total, type, input, seed) {
+    if (!isInt(total) || total < 1 || total > MAX_AMOUNT) fail('Enter an amount above zero.');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) fail('Choose who is sharing this.');
+    var ids = Object.keys(input), w = {};
+    ids.forEach(function (id) {
+      var v = input[id];
+      if (!isInt(v) || v < 0) fail('Use whole, positive numbers in the split.');
+      if (v > 0) w[id] = v;
+    });
+    ids = Object.keys(w);
+    if (!ids.length) fail('Choose who is sharing this.');
+    if (ids.length > 50) fail('That is too many people for one bill.');
+    if (type === 'equal') { ids.forEach(function (id) { w[id] = 1; }); return allocate(total, w, seed); }
+    if (type === 'exact') { if (sum(w) !== total) fail('The amounts don’t add up to the total.'); return w; }
+    if (type === 'percent') { if (sum(w) !== 10000) fail('The percentages don’t add up to 100.'); return allocate(total, w, seed); }
+    if (type === 'shares') {
+      ids.forEach(function (id) { if (w[id] > 1000) fail('Use 1,000 shares or fewer each.'); });
+      return allocate(total, w, seed);
+    }
+    fail('Unknown kind of split.');
+  }
+
+  /* Net per currency per person. Positive: they are owed. Negative: they owe. */
+  function balances(expenses) {
+    var out = {};
+    expenses.forEach(function (e) {
+      if (e.deleted) return;
+      var c = out[e.currency] || (out[e.currency] = {});
+      Object.keys(e.payers).forEach(function (p) { c[p] = (c[p] || 0) + e.payers[p]; });
+      Object.keys(e.shares).forEach(function (p) { c[p] = (c[p] || 0) - e.shares[p]; });
+    });
+    return out;
+  }
+
+  /* Who owes whom, from the bills they actually shared (not simplified). -> [{from,to,amount,currency}] */
+  function debts(expenses) {
+    var net = {}; // cur -> "a b" (a<b) -> amount a owes b
+    expenses.forEach(function (e) {
+      if (e.deleted) return;
+      var b = balances([e])[e.currency], ids = Object.keys(b).sort();
+      var owe = ids.filter(function (i) { return b[i] < 0; }), due = ids.filter(function (i) { return b[i] > 0; });
+      var c = net[e.currency] || (net[e.currency] = {}), i = 0, j = 0;
+      while (i < owe.length && j < due.length) {
+        var amt = Math.min(-b[owe[i]], b[due[j]]), a = owe[i], z = due[j];
+        var key = a < z ? a + ' ' + z : z + ' ' + a;
+        c[key] = (c[key] || 0) + (a < z ? amt : -amt);
+        b[a] += amt; b[z] -= amt;
+        if (!b[a]) i++;
+        if (!b[z]) j++;
+      }
+    });
+    var out = [];
+    Object.keys(net).sort().forEach(function (cur) {
+      Object.keys(net[cur]).sort().forEach(function (key) {
+        var v = net[cur][key], p = key.split(' ');
+        if (v) out.push({ from: v > 0 ? p[0] : p[1], to: v > 0 ? p[1] : p[0], amount: Math.abs(v), currency: cur });
+      });
+    });
+    return out.sort(function (a, b) { return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : b.amount - a.amount; });
+  }
+
+  function validDate(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s));
+    if (!m) return false;
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return +m[1] >= 2000 && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+  }
+
+  return { CURRENCIES: CURRENCIES, MAX_AMOUNT: MAX_AMOUNT, parseAmount: parseAmount, plain: plain, format: format,
+    split: split, balances: balances, debts: debts, validDate: validDate };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = Core;
