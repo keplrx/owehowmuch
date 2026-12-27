@@ -78,7 +78,7 @@ try:
     droid.get_by_label('What for?').fill('Taxi'); droid.get_by_role('button', name='Save changes').click(); expect(droid.get_by_role('alert')).to_contain_text('changed this'); shot(droid, '15-conflict')
     droid.get_by_role('button', name='Load their version').click(); expect(droid.get_by_label('What for?')).to_have_value('Cab home')
     # history, delete, restore
-    ios.get_by_role('button', name='See who changed what').click(); expect(ios.get_by_text('Wei Ling added this')).to_be_visible(); shot(ios, '16-bill'); fits(ios)
+    expect(ios.get_by_text('Added by Wei Ling,')).to_be_visible(); expect(ios.get_by_text('Last updated by you,')).to_be_visible(); ios.get_by_role('button', name='See what changed').click(); expect(ios.get_by_text('Wei Ling added this')).to_be_visible(); expect(ios.get_by_text('Name: Cab to Woodlands → Cab home')).to_be_visible(); ios.get_by_text('History').scroll_into_view_if_needed(); shot(ios, '16-bill'); fits(ios)
     ios.get_by_role('button', name='Delete this').click(); expect(ios.locator('a.row')).to_have_count(2); ios.get_by_role('button', name='Show deleted').click(); ios.locator('.gone a').click(); ios.get_by_role('button', name='Restore this').click(); expect(ios.locator('a.row')).to_have_count(3)
     # survives closing, and opens offline from the saved copy
     droid.goto(info['site']); droid.evaluate('navigator.serviceWorker.ready.then(()=>1)'); droid.wait_for_timeout(500); droid.reload(); droid.context.set_offline(True); droid.reload(); expect(droid.get_by_role('heading', level=1)).to_contain_text('You'); expect(droid.get_by_text('You’re offline')).to_be_visible(); droid.context.set_offline(False)

@@ -53,6 +53,10 @@
     var d = new Date(s + 'T12:00:00');
     return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
   }
+  function when(ms) {
+    var d = new Date(ms), y = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: y }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
   function copy(text, done) {
     (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast(done); }, function () { prompt('Copy this:', text); });
   }
@@ -265,6 +269,22 @@
   }
 
   /* ---------- one bill ---------- */
+  /* What an edit changed, in words, from the versions either side of it. */
+  function changes(was, now) {
+    var out = [], same = function (a, b) { return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(function (k) { return a[k] === b[k]; }); };
+    var payers = function (r) { return listed(Object.keys(r.payers).map(function (p) { return name(p); })); };
+    if (was.description !== now.description) out.push('Name: ' + was.description + ' → ' + now.description);
+    if (was.amount !== now.amount) out.push('Amount: ' + Core.format(was.amount, was.currency) + ' → ' + Core.format(now.amount, now.currency));
+    if (was.date !== now.date) out.push('Date: ' + niceDate(was.date) + ' → ' + niceDate(now.date));
+    if (payers(was) !== payers(now)) out.push('Paid by: ' + payers(was) + ' → ' + payers(now));
+    if (was.splitType !== now.splitType || !same(was.splitInput, now.splitInput)) {
+      var ids = Object.keys(Object.assign({}, was.shares, now.shares)).filter(function (p) { return was.shares[p] !== now.shares[p]; });
+      ids.forEach(function (p) { out.push(name(p) + (p === state.me ? 'r' : '’s') + ' share: ' + Core.format(was.shares[p] || 0, was.currency) + ' → ' + Core.format(now.shares[p] || 0, now.currency)); });
+      if (!ids.length) out.push('Split method changed, same amounts');
+    }
+    if (was.note !== now.note) out.push(now.note ? 'Note: ' + now.note : 'Note removed');
+    return out;
+  }
   function billPage(e) {
     var g = group(e.groupId), settle = e.type === 'settlement', hist = h('div');
     var kinds = { equal: 'Split equally', exact: 'Split by amount', percent: 'Split by percentage', shares: 'Split by shares' };
@@ -279,16 +299,19 @@
       h('p', { class: 'lines' }, niceDate(e.date) + (settle ? '' : '. ' + listed(Object.keys(e.payers).map(function (p) { return name(p); })) + ' paid.') + (e.deleted ? ' Deleted.' : ''))),
     settle ? null : h('section', {}, h('h2', {}, kinds[e.splitType]), h('ul', { class: 'rows' }, Object.keys(e.shares).map(function (p) { return h('li', { class: 'row' }, h('span', { class: 'main' }, name(p)), h('span', { class: 'amt' }, Core.format(e.shares[p], e.currency))); }))),
     e.note ? h('section', {}, h('h2', {}, 'Note'), h('p', {}, e.note)) : null,
-    h('section', {}, h('h2', {}, 'Changes'), hist, h('button', { class: 'link', onclick: function (ev) {
+    h('section', {}, h('h2', {}, 'History'),
+      h('p', {}, 'Added by ' + name(e.createdBy, true) + ', ' + when(e.createdAt)),
+      e.version > 1 ? h('p', {}, (e.deleted ? 'Deleted by ' : 'Last updated by ') + name(e.updatedBy, true) + ', ' + when(e.updatedAt)) : null, hist, e.version < 2 ? null : h('button', { class: 'link', onclick: function (ev) {
       var b = ev.target; b.disabled = true; b.textContent = 'Loading…';
       call({ action: 'history', id: e.id }).then(function (j) {
         b.remove();
-        hist.replaceChildren(h('ul', { class: 'rows' }, j.items.map(function (i) {
+        hist.replaceChildren(h('ul', { class: 'rows' }, j.items.map(function (i, n) {
           var word = { created: 'added', edited: 'changed', deleted: 'deleted', restored: 'restored' }[i.action] || 'changed';
-          return h('li', { class: 'row' }, h('span', { class: 'main' }, name(i.by) + ' ' + word + ' this', h('div', { class: 'small' }, new Date(i.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))), h('span', { class: 'amt' }, Core.format(i.record.amount, i.record.currency)));
+          return h('li', { class: 'row' }, h('span', { class: 'main' }, name(i.by) + ' ' + word + ' this', h('div', { class: 'small' }, when(i.at)),
+            i.action === 'edited' && j.items[n + 1] ? changes(j.items[n + 1].record, i.record).map(function (t) { return h('div', { class: 'small' }, t); }) : null), h('span', { class: 'amt' }, Core.format(i.record.amount, i.record.currency)));
         })));
-      }, function (x) { b.disabled = false; b.textContent = 'See who changed what'; toast(x.message); });
-    } }, 'See who changed what')), h('div', { class: 'stack' }, form));
+      }, function (x) { b.disabled = false; b.textContent = 'See what changed'; toast(x.message); });
+    } }, 'See what changed')), h('div', { class: 'stack' }, form));
   }
 
   /* ---------- add or edit a bill ---------- */

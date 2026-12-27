@@ -1,7 +1,7 @@
 // Keeps the app opening without a signal. Each release is saved as one complete set, so old and new files never mix:
 // a new version downloads in the background and is used the next time the app opens.
 // Never sees or stores data: requests to Google are left alone. Only touches caches named ohm-*.
-const CACHE = 'ohm-bfec2458f8'; // stamped by `npm run build`
+const CACHE = 'ohm-4a3c2d6f11'; // stamped by `npm run build`
 const FILES = ['./', 'app.css', 'app.js', 'api.js', 'core.js', 'splits.js', 'manifest.webmanifest', 'fonts/bricolage.woff2', 'icons/icon-192.png', 'icons/icon-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
