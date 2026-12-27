@@ -6,7 +6,7 @@ var Share = (function () {
   /* g: {title, when, debts:[{from, to, amount}]} with real names and formatted amounts */
   function text(g) {
     if (!g.debts.length) return g.title + ': all square, nobody owes anything.\nAs of ' + g.when;
-    return g.title + ': who pays who\nAs of ' + g.when + '\n\n' + g.debts.map(function (d) { return d.from + ' → ' + d.to + ': ' + d.amount; }).join('\n');
+    return g.title + ': who pays who\nAs of ' + g.when + (g.rate ? '\nAt ' + g.rate : '') + '\n\n' + g.debts.map(function (d) { return d.from + ' → ' + d.to + ': ' + d.amount; }).join('\n');
   }
   function fit(c, s, max) { // shorten with … if it's too wide; Array.from keeps emoji whole
     if (c.measureText(s).width <= max) return s;
@@ -41,6 +41,7 @@ var Share = (function () {
         y += 76;
       });
       c.fillStyle = '#d5eae2'; font(c, 600, 36, true); c.fillText('OweHowMuch', PAD, H - 60);
+      if (g.rate && people.length) { font(c, 400, 36); c.textAlign = 'right'; c.fillText(g.rate, W - PAD, H - 60); }
       return new Promise(function (ok) { el.toBlob(function (b) { ok({ url: el.toDataURL('image/png'), file: new File([b], 'owehowmuch.png', { type: 'image/png' }) }); }, 'image/png'); });
     });
   }

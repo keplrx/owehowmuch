@@ -4,6 +4,6 @@
   "version": "0.1.0",
   "scripts": {
     "build": "node tests/build.js",
-    "test": "node tests/build.js --check && node --test tests/core.test.js tests/splits.test.js tests/backend.test.js"
+    "test": "node tests/build.js --check && node --test tests/core.test.js tests/splits.test.js tests/cats.test.js tests/backend.test.js"
   }
 }

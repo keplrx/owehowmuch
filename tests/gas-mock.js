@@ -30,7 +30,7 @@ function createMock(options = {}) {
   const clock = { now: options.now || Date.UTC(2026, 11, 27, 4, 0, 0), advance(ms) { this.now += ms; } };
   const properties = new Map(), logs = [], triggers = [], files = new Map(), folders = new Map();
   const stats = { reads: {}, violations: [], flushes: 0 };
-  const mock = { clock, properties, logs, triggers, files, folders, stats, lockBusy: false, inRequest: false, beforeOp: null };
+  const mock = { clock, properties, logs, triggers, files, folders, stats, lockBusy: false, inRequest: false, beforeOp: null, rates: { MYR: 3.1987, USD: 0.7712, JPY: 118.4, IDR: 12650 } };
   let held = false, dirty = false, nextId = 1;
   // Tests set mock.beforeOp to throw at a chosen moment, like a crash or time-out.
   const op = (name, detail) => { if (mock.beforeOp) mock.beforeOp(name, detail); };
@@ -73,6 +73,8 @@ function createMock(options = {}) {
     show(r, c) {
       const cell = this.cell(r, c);
       if (!cell.formula) return cell.value;
+      const fx = /^=IFERROR\(GOOGLEFINANCE\("CURRENCY:SGD(\w{3})"\),""\)$/.exec(cell.formula);
+      if (fx) return mock.rates[fx[1]] || '';
       const m = /^=IFERROR\("([^"]*)"&REGEXEXTRACT\((\w+),"([^"]*)"\)&"([^"]*)"&(\w+),"([^"]*)"\)$/.exec(cell.formula);
       if (!m) return cell.value;
       const at = ref => String(this.show(...a1(ref).slice(0, 2)));

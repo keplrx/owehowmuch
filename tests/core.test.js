@@ -87,3 +87,29 @@ test('debts are the fewest payments, and paying one always leaves one fewer', ()
   console.log('list reshuffled after a payment in', moved, 'of', tried);
   const big = {}; for (let k = 0; k < 49; k++) big['q' + k] = k % 2 ? 7 : -7; big.z = 7; assert.ok(C.debts(net(big)).length <= 49);
 });
+
+const Core = require('../docs/core.js');
+test('converting: rounds to the nearest cent, exactly', () => {
+  // S$1 = RM3.20, from a real trip
+  for (const [rm, sgd] of [[23463, 7332], [14018, 4381], [5334, 1667], [3462, 1082]]) assert.equal(Core.convert(rm, 'MYR', 'SGD', '3.2'), sgd);
+  assert.equal(Core.unconvert(590, 'MYR', 'SGD', '3.20'), 1888);
+  assert.equal(Core.convert(100, 'SGD', 'JPY', '0.00845'), 118);     // no decimals on one side
+  assert.equal(Core.unconvert(118, 'SGD', 'JPY', '0.00845'), 100);
+  assert.equal(Core.convert(1265000, 'IDR', 'SGD', '12650'), 10000);
+  assert.equal(Core.convert(5, 'MYR', 'SGD', '2'), 3);               // half a cent goes up
+  assert.equal(Core.convert(1005, 'SGD', 'USD', '1'), 1005);
+  assert.equal(Core.convert(Core.MAX_AMOUNT, 'MYR', 'IDR', '0.00025'), null, 'too big to hold');
+  for (const bad of ['', '0', '0.000', '-1', '1e3', 'abc', '3..2', '1.123456789', null, undefined, '.']) assert.equal(Core.cleanRate(bad), null, String(bad));
+  assert.deepEqual(['3.20', '03.2', '.5', '1,050.50', ' 7 '].map(Core.cleanRate), ['3.2', '3.2', '0.5', '1050.5', '7']);
+  assert.equal(Core.convert(100, 'MYR', 'SGD', '0'), null);
+});
+test('converting agrees with exact fractions on 20,000 random amounts', () => {
+  const codes = Object.keys(Core.CURRENCIES), dp = c => BigInt(10 ** Core.CURRENCIES[c][0]);
+  for (let i = 0; i < 20000; i++) {
+    const a = Math.floor(Math.random() * 1e8), cur = codes[i % codes.length], to = codes[(i * 7 + 3) % codes.length], places = i % 7, n = 1 + Math.floor(Math.random() * 10 ** (places + 1));
+    const rate = (n / 10 ** places).toFixed(places), T = BigInt(10 ** places), num = BigInt(a) * T * dp(to), den = BigInt(n) * dp(cur);
+    const got = Core.convert(a, cur, to, rate); if (got === null) continue;
+    const off = BigInt(got) * den - num; // |off| <= den/2
+    assert.ok(2n * off <= den && -2n * off < den + 1n, [a, cur, to, rate, got].join(' '));
+  }
+});

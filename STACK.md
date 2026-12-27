@@ -40,17 +40,30 @@ Stage 1, December 2026.
 - Everyone in the app can see everyone's name.
 - The site shares its address with your other GitHub Pages sites, so it only ever touches storage named `ohm`.
 
+## Converting and categories
+- A group can show its debts in another currency at one shared rate, typed in or taken from Google. Debts stay in the group's own currency, so changing the rate never changes what anyone owes.
+- A bill or payment made in the other currency keeps the amount and the rate it was made at.
+- Google's rates come from formulas on the Rates tab, so the script needs no extra permission.
+- Categories are guessed from the bill's name on the phone. A bill you add or edit saves its category.
+
+## Clarity rules the screens follow
+From [Figma's UI design principles](https://www.figma.com/resource-library/ui-design-principles/) and WCAG 2.2.
+- One main action a screen, always pink. Other actions are outlined. Deleting is red.
+- Your own debts first; payments between other people are folded away.
+- Everything you tap is at least 44px high. Text and borders pass WCAG AA contrast in light and dark.
+- An error says how to fix it, and goes away once you start.
+
 ## Who built what
 - Spec, shared maths, phone app, full run-through test: Claude, main session
 - Backend, stand-in for Google, backend tests: agent 1, [report](reports/backend.md)
 - Review by an agent that wrote none of it: agent 2, [report](reports/review.md)
+- Converting, categories, spending and clarity changes: Claude, main session. Reviewed by agent 3, [report](reports/convert-review.md)
 
 ## What's tested, and what isn't
 Tested: the splitting maths (100,000 random bills), every backend action, 700 random operations in a row, and a full run on iPhone- and Android-sized screens with lost replies, server errors, two people editing or settling at once, two people sharing a browser, replaced invite links, and no signal.
 
-Not tested: anything on real Google or a real phone. Step 4 of [SETUP.md](SETUP.md) covers the parts most likely to surprise.
+Checked on real Google: setup, sign-in screen, saving bills. Not yet tested there: the nightly backup. Not tested on a range of real phones.
 
 ## Still to come
-- **Stage 2**: several currencies in one group with saved rates (simplified debts are done)
-- **Stage 3**: receipt photos in Drive, itemised bills with GST and service charge
-- **Stage 4**: adding bills offline, recurring bills, CSV export
+- **Next**: receipt photos in Drive, then itemised bills with GST and service charge
+- **Later**: adding bills offline, recurring bills, CSV export

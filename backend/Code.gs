@@ -25,9 +25,9 @@ const TABS = {
 };
 
 // The only fields a phone is ever sent. Hashes and opIds are left out by not being listed.
-const GROUP_FIELDS = ['id', 'name', 'currency', 'memberIds', 'archived', 'version', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'];
+const GROUP_FIELDS = ['id', 'name', 'currency', 'memberIds', 'convert', 'archived', 'version', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'];
 const EXPENSE_FIELDS = ['id', 'groupId', 'type', 'description', 'amount', 'currency', 'date', 'payers', 'splitType', 'splitInput', 'shares',
-  'note', 'deleted', 'version', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'];
+  'note', 'category', 'orig', 'deleted', 'version', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'];
 
 const ERROR_CODES = ['auth', 'locked', 'pin', 'invalid', 'conflict', 'forbidden', 'notfound', 'changed', 'busy', 'server'];
 
@@ -38,6 +38,7 @@ const ACTIONS = {
   join: { access: 'public', write: true, run: join_ },
   sync: { access: 'person', write: false, run: sync_ },
   history: { access: 'person', write: false, run: history_ },
+  rates: { access: 'person', write: false, run: rates_ },
   saveGroup: { access: 'person', write: true, run: saveGroup_ },
   archiveGroup: { access: 'person', write: true, run: archiveGroup_ },
   saveExpense: { access: 'person', write: true, run: saveExpense_ },
@@ -275,6 +276,7 @@ function state_(db, me) {
     rev: db.rev,
     me: me.id,
     debts: 'simplified', // tells phones how this version works out who owes whom
+    api: 2,              // 2: converting, and categories
     people: db.table('People').records.map(personView_),
     groups: groups.map(function (g) { return view_('Groups', g); }),
     expenses: db.table('Expenses').records.filter(function (x) { return mine[x.groupId]; }).map(function (x) { return view_('Expenses', x); })
@@ -430,8 +432,43 @@ function saveGroup_(db, body, who) {
   } else if (memberIds.indexOf(me.id) === -1) {
     fail_('invalid', 'You need to be in the group yourself.');
   }
-  const rec = stamp_(old, { id: id, name: name, currency: currency, memberIds: memberIds, archived: old ? old.archived === true : false }, me, opId);
+  const rec = stamp_(old, { id: id, name: name, currency: currency, memberIds: memberIds,
+    convert: needConvert_(input.convert === undefined && old && old.currency === currency ? old.convert : input.convert, currency), archived: old ? old.archived === true : false }, me, opId);
   return commit_(db, 'Groups', me, rec, old ? 'edited' : 'created');
+}
+
+/* How a group's debts are shown in another currency. The debts themselves never change. An app from before this leaves it out. */
+function needConvert_(c, currency) {
+  if (c === undefined || c === null) return null;
+  needObject_(c);
+  if (needCurrency_(c.to) === currency) return null; // the group's own currency has just become this one
+  return { to: c.to, rate: needRate_(c.rate) };
+}
+function needRate_(rate) {
+  const clean = typeof rate === 'string' && rate.length < 30 ? Core.cleanRate(rate) : null;
+  if (!clean) fail_('invalid', 'Check the exchange rate.');
+  return clean;
+}
+
+/* What was really paid, when that was in another currency. Kept with its own rate, so a later rate can't rewrite it. */
+function needOrig_(o, amount, currency) {
+  if (o === undefined || o === null) return null;
+  needObject_(o);
+  const other = needCurrency_(o.currency), rate = needRate_(o.rate);
+  if (other === currency || !isCount_(o.amount) || o.amount < 1 || o.amount > Core.MAX_AMOUNT) fail_('invalid', 'Check the amount in the other currency.');
+  if (Core.convert(amount, currency, other, rate) !== o.amount && Core.unconvert(o.amount, currency, other, rate) !== amount) {
+    fail_('invalid', 'The two amounts don’t match at that rate.');
+  }
+  return { currency: other, amount: o.amount, rate: rate };
+}
+
+/* Google's latest rates, as how much one Singapore dollar buys. A currency Google can't price right now is left out. */
+function rates_(db) {
+  const sheet = db.ss.getSheetByName('Rates'), out = {};
+  if (sheet) sheet.getRange(2, 1, Object.keys(Core.CURRENCIES).length, 2).getValues().forEach(function (row) {
+    if (has_(Core.CURRENCIES, row[0]) && typeof row[1] === 'number' && row[1] > 0) out[row[0]] = row[1];
+  });
+  return { rates: out };
 }
 
 function archiveGroup_(db, body, who) {
@@ -495,6 +532,9 @@ function saveExpense_(db, body, who) {
     payers: payers, splitType: input.splitType, splitInput: splitInput,
     shares: Core.split(amount, input.splitType, splitInput, id), // always worked out here, whatever the phone sent
     note: needText_(input.note === undefined ? '' : input.note, 0, 500, 'note'),
+    category: needCategory_(input.category === undefined && old ? old.category : input.category),
+    // An app from before this leaves it out: keep it only while the amount it explains is the same.
+    orig: needOrig_(input.orig === undefined && old && old.amount === amount ? old.orig : input.orig, amount, currency),
     deleted: false
   }, me, opId);
   return commit_(db, 'Expenses', me, rec, old ? 'edited' : 'created');
@@ -633,6 +673,12 @@ function needVersion_(tab, old, baseVersion) {
   if (old && old.version !== baseVersion) fail_('conflict', 'Someone changed this before you saved.', { current: view_(tab, old) });
 }
 
+function needCategory_(c) {
+  if (c === undefined || c === null || c === '') return '';
+  if (typeof c !== 'string' || !has_(Core.CATEGORIES, c)) fail_('invalid', 'That category isn’t on the list.');
+  return c;
+}
+
 function needMembers_(db, ids, old) {
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > 50) fail_('invalid', 'A group needs 1 to 50 people.');
   const people = db.table('People').byKey;
@@ -692,6 +738,7 @@ function setup() {
     if (!props_().getProperty('REV')) props_().setProperty('REV', '1');
     Object.keys(TABS).forEach(function (tab) { makeTab_(ss, tab); });
     makeStartTab_(ss);
+    makeRatesTab_(ss);
 
     const db = openDb_();
     const owner = findOwner_(db);
@@ -752,6 +799,18 @@ function makeStartTab_(ss) {
   sheet.getRange('A3:A5').setValues([['1. Paste your web app link here (it ends in /exec)'], ['Your private code (leave this)'], ['2. Open this link on your phone']]);
   startCell_(ss, 'link').setFormula('=IFERROR("' + SITE_URL + '#i="&REGEXEXTRACT(' + START_CELLS.url + ',"/s/([^/]+)/exec")&"."&' + START_CELLS.code +
     ',"Your invite link shows here once B3 has the /exec link.")');
+}
+
+/* Google keeps these up to date by itself, which saves asking for permission to reach other websites. */
+function makeRatesTab_(ss) {
+  const sheet = ss.getSheetByName('Rates') || ss.insertSheet('Rates');
+  sheet.setFrozenRows(1);
+  sheet.getRange('A1:B1').setValues([['Currency', 'S$1 buys (from Google)']]).setFontWeight('bold');
+  Object.keys(Core.CURRENCIES).forEach(function (c, i) {
+    sheet.getRange(i + 2, 1).setValue(c);
+    if (c === 'SGD') sheet.getRange(i + 2, 2).setValue(1);
+    else sheet.getRange(i + 2, 2).setFormula('=IFERROR(GOOGLEFINANCE("CURRENCY:SGD' + c + '"),"")');
+  });
 }
 
 function writeOwnerCode_(ss, code) {

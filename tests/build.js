@@ -10,5 +10,5 @@ function put(file, want) {
 }
 put('backend/Core.gs', '// GENERATED from docs/core.js by `npm run build`. Do not edit here.\n' + fs.readFileSync(at('docs/core.js'), 'utf8'));
 const sw = fs.readFileSync(at('docs/sw.js'), 'utf8'), hash = crypto.createHash('sha256').update(sw.replace(/'ohm-\w+'/, ''));
-for (const f of ['index.html', 'app.css', 'app.js', 'api.js', 'core.js', 'splits.js', 'share.js', 'manifest.webmanifest', 'fonts/bricolage.woff2', 'icons/icon-192.png', 'icons/icon-180.png']) hash.update(fs.readFileSync(at('docs/' + f)));
+for (const f of ['index.html', 'app.css', 'app.js', 'api.js', 'core.js', 'splits.js', 'cats.js', 'share.js', 'manifest.webmanifest', 'fonts/bricolage.woff2', 'icons/icon-192.png', 'icons/icon-180.png']) hash.update(fs.readFileSync(at('docs/' + f)));
 put('docs/sw.js', sw.replace(/'ohm-\w+'/, "'ohm-" + hash.digest('hex').slice(0, 10) + "'"));

@@ -75,3 +75,11 @@ Owner only (else `forbidden`):
 - a settlement may involve anyone who appears on a bill in that group, so people who have left can still clear old debts
 - an expense can't move group or change type
 - request body over 100 KB → `invalid`
+
+## Version 2 (`state.api: 2`): converting and categories
+Phones hide these when the backend doesn't send `api: 2`, and the backend keeps working for phones that don't send the new fields.
+- Group `convert: null | {to, rate}`. `rate` is a decimal string: 1 `to` = `rate` of the group's currency. It only changes what is shown; debts and balances stay in the group's currency. Left out of `saveGroup` → unchanged. Any member can set it.
+- Expense `category`: one of `Core.CATEGORIES`, or '' (the phone then guesses from the name). Left out → unchanged.
+- Expense `orig: null | {currency, amount, rate}`: what was really paid when that was in another currency, with the rate used. Must agree with `amount` at that rate, in one direction or the other, to the cent. `amount` stays the real record. Left out → kept if `amount` is unchanged, else dropped.
+- `rates {}` → `{rates: {MYR: 3.2, ...}}`, how much S$1 buys, from GOOGLEFINANCE formulas on the Rates tab. Currencies Google can't price are missing.
+- Converted amounts are rounded half up, one payment at a time. A converted headline is the sum of the rows under it.

@@ -161,6 +161,28 @@ var Core = (function () {
     }
   }
 
+  /* A rate is kept as typed, like "3.2", meaning 1 of the other currency = 3.2 of the group's.
+     Worked out with whole numbers throughout (BigInt), so there is no rounding until the last step. */
+  function cleanRate(s) {
+    var m = /^(\d{0,9})(?:\.(\d{0,8}))?$/.exec(String(s == null ? '' : s).trim().replace(/,(?=\d{3})/g, ''));
+    if (!m) return null;
+    var whole = (m[1] || '').replace(/^0+/, '') || '0', part = (m[2] || '').replace(/0+$/, '');
+    return whole === '0' && !part ? null : whole + (part ? '.' + part : '');
+  }
+  function ratio(amount, cur, other, rate, back) {
+    var r = cleanRate(rate);
+    if (!r || !isInt(amount) || amount < 0) return null;
+    var dot = r.indexOf('.'), dp = dot < 0 ? 0 : r.length - dot - 1, B = BigInt, ten = function (n) { return B('1' + '0'.repeat(n)); };
+    var top = B(amount) * ten(CURRENCIES[back ? cur : other][0]) * (back ? B(r.replace('.', '')) : ten(dp));
+    var low = ten(CURRENCIES[back ? other : cur][0]) * (back ? ten(dp) : B(r.replace('.', '')));
+    var v = Number((top * B(2) + low) / (low * B(2))); // half a cent rounds up
+    return v <= MAX_AMOUNT ? v : null;
+  }
+  function convert(amount, cur, other, rate) { return ratio(amount, cur, other, rate, false); }  // the group's currency -> the other one
+  function unconvert(amount, cur, other, rate) { return ratio(amount, cur, other, rate, true); } // the other one -> the group's currency
+
+  var CATEGORIES = { food: 'Food and drink', groceries: 'Groceries', transport: 'Transport', stay: 'Stay', fun: 'Fun', shopping: 'Shopping', health: 'Health and beauty', home: 'Home and bills', other: 'Other' };
+
   function validDate(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s));
     if (!m) return false;
@@ -169,6 +191,7 @@ var Core = (function () {
   }
 
   return { CURRENCIES: CURRENCIES, MAX_AMOUNT: MAX_AMOUNT, parseAmount: parseAmount, plain: plain, format: format,
-    split: split, balances: balances, debts: debts, validDate: validDate };
+    split: split, balances: balances, debts: debts, validDate: validDate,
+    cleanRate: cleanRate, convert: convert, unconvert: unconvert, CATEGORIES: CATEGORIES };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Core;

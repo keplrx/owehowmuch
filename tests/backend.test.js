@@ -194,7 +194,7 @@ test('groups: create, edit, conflict, archive', () => {
   const { m, nash, bea, cy } = app('Bea', 'Cy');
   const g = app.group, group = { id: id('group'), name: ' Trip ', currency: 'SGD', memberIds: [nash.id, bea.id] };
   const s = good(nash.call('saveGroup', { group: { ...group, archived: true, version: 99, createdBy: cy.id, evil: 1 }, baseVersion: 0, opId: id('op') })).state;
-  assert.deepEqual(s.groups, [{ ...group, name: 'Trip', archived: false, version: 1, createdBy: nash.id, createdAt: m.clock.now, updatedBy: nash.id, updatedAt: m.clock.now }]);
+  assert.deepEqual(s.groups, [{ ...group, name: 'Trip', convert: null, archived: false, version: 1, createdBy: nash.id, createdAt: m.clock.now, updatedBy: nash.id, updatedAt: m.clock.now }]);
   const set = (who, o, baseVersion) => who.call('saveGroup', { group: { ...group, ...o }, baseVersion, opId: id('op') });
   fails(set(nash, {}, 0), 'conflict');
   const edited = good(set(bea, { name: 'Bali', currency: 'IDR' }, 1)).state.groups[0];
@@ -569,4 +569,50 @@ test('a sign-in lasts 90 days, then the PIN is needed again', () => {
   fails(nash.call('saveGroup', { group: {}, baseVersion: 0, opId: id('op') }), 'auth');
   const again = good(m.post({ action: 'join', code: nash.code, pin: '123456' }));
   good(m.post({ action: 'sync', token: again.token }));
+});
+
+test('a group can show its debts in another currency, without changing them', () => {
+  const a = app('Bea'), { m, nash, bea } = a, g = a.group(nash, [nash, bea], { currency: 'MYR' });
+  good(save(nash, bill(g, nash, [nash, bea], 6400)));
+  const set = (who, convert, v, opId = id('op')) => who.call('saveGroup', { group: { id: g.id, name: 'Trip', currency: 'MYR', memberIds: g.memberIds, convert }, baseVersion: v, opId });
+  const s = good(set(bea, { to: 'SGD', rate: '3.20', junk: 1 }, 1)).state; // anyone in the group can
+  assert.deepEqual(s.groups[0].convert, { to: 'SGD', rate: '3.2' });
+  assert.deepEqual(Core.debts(s.expenses).map(d => [d.amount, d.currency]), [[3200, 'MYR']]);
+  for (const bad of [{ to: 'XXX', rate: '3' }, { to: 'SGD', rate: '0' }, { to: 'SGD', rate: 3.2 }, { to: 'SGD' }, 'SGD', { to: 'SGD', rate: '9'.repeat(40) }, { to: 'constructor', rate: '1' }]) fails(set(nash, bad, 2), 'invalid', JSON.stringify(bad));
+  // an app from before this saves the group without it
+  const old = good(nash.call('saveGroup', { group: { id: g.id, name: 'JB', currency: 'MYR', memberIds: g.memberIds }, baseVersion: 2, opId: id('op') })).state.groups[0];
+  assert.deepEqual([old.name, old.convert], ['JB', { to: 'SGD', rate: '3.2' }]);
+  assert.equal(good(nash.call('archiveGroup', { id: g.id, archived: true, baseVersion: 3, opId: id('op') })).state.groups[0].convert.rate, '3.2');
+  good(nash.call('archiveGroup', { id: g.id, archived: false, baseVersion: 4, opId: id('op') }));
+  assert.equal(good(set(nash, null, 5)).state.groups[0].convert, null);
+  clean(m);
+});
+test('a bill can be paid in another currency, and keeps its own rate', () => {
+  const a = app('Bea'), { m, nash, bea } = a, g = a.group(nash, [nash, bea], { currency: 'MYR', convert: { to: 'SGD', rate: '3.2' } });
+  const x = bill(g, bea, [nash, bea], 1888, { orig: { currency: 'SGD', amount: 590, rate: '3.2' }, category: 'transport' });
+  const e = good(save(bea, x)).state.expenses[0];
+  assert.deepEqual([e.amount, e.currency, e.orig, e.category], [1888, 'MYR', { currency: 'SGD', amount: 590, rate: '3.2' }, 'transport']);
+  for (const orig of [{ currency: 'SGD', amount: 591, rate: '3.2' }, { currency: 'MYR', amount: 1888, rate: '1' }, { currency: 'SGD', amount: 590 }, { currency: 'SGD', amount: -590, rate: '3.2' }, 5]) fails(save(bea, { ...x, id: id('bill'), orig }), 'invalid', JSON.stringify(orig));
+  fails(save(bea, { ...x, id: id('bill'), category: 'toString' }), 'invalid');
+  // an app from before this: a new name keeps both, a new amount drops the other currency
+  const { orig, category, ...plain } = x;
+  const v2 = good(save(nash, { ...plain, description: 'Grab' }, 1)).state.expenses[0]; assert.deepEqual([v2.orig.amount, v2.category], [590, 'transport']);
+  const v3 = good(save(nash, { ...plain, amount: 2000, payers: { [bea.id]: 2000 } }, 2)).state.expenses[0]; assert.deepEqual([v3.orig, v3.category], [null, 'transport']);
+  const gone = good(nash.call('deleteExpense', { id: x.id, deleted: true, baseVersion: 3, opId: id('op') })).state.expenses[0]; assert.equal(gone.category, 'transport');
+  // a payment made in the other currency
+  const pd = good(save(nash, { ...pay(g, nash, bea, 23463), orig: { currency: 'SGD', amount: 7332, rate: '3.2' } })).state.expenses.find(y => y.type === 'settlement'); assert.equal(pd.orig.amount, 7332);
+  clean(m);
+});
+test('Google’s rates: needs a sign-in, and skips what Google can’t price', () => {
+  const { m, nash } = app();
+  assert.deepEqual(good(nash.call('rates')).rates, { SGD: 1, MYR: 3.1987, USD: 0.7712, JPY: 118.4, IDR: 12650 });
+  fails(m.post({ action: 'rates' }), 'auth');
+  m.run('setup'); assert.equal(good(nash.call('rates')).rates.MYR, 3.1987);
+  clean(m);
+});
+
+test('changing a group’s currency drops a rate that was for the old one', () => {
+  const a = app(), { nash } = a, g = a.group(nash, [nash], { currency: 'MYR', convert: { to: 'SGD', rate: '3.2' } });
+  const s = good(nash.call('saveGroup', { group: { id: g.id, name: 'Trip', currency: 'USD', memberIds: g.memberIds }, baseVersion: 1, opId: id('op') })).state;
+  assert.equal(s.groups[0].convert, null);
 });

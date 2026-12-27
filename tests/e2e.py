@@ -1,6 +1,6 @@
 """Drives the real app against the real backend code running on mock Google services.
 Run: python3 tests/e2e.py   (needs: pip install playwright). Screenshots go to $SHOTS if set."""
-import json, os, subprocess, urllib.request
+import json, os, subprocess, time, urllib.request
 from playwright.sync_api import sync_playwright, expect
 HERE = os.path.dirname(os.path.abspath(__file__)); PORT = os.environ.get('PORT', '8799'); SHOTS = os.environ.get('SHOTS')
 srv = subprocess.Popen(['node', os.path.join(HERE, 'dev-server.js')], env={**os.environ, 'PORT': PORT}, stdout=subprocess.PIPE, text=True)
@@ -89,7 +89,7 @@ try:
     droid.get_by_label('Back').click()
     # history, delete, restore
     expect(ios.get_by_text('Added by Wei Ling,')).to_be_visible(); expect(ios.get_by_text('Last updated by you,')).to_be_visible(); ios.get_by_role('button', name='See what changed').click(); expect(ios.get_by_text('Wei Ling added this')).to_be_visible(); expect(ios.get_by_text('Name: Cab to Woodlands → Cab home')).to_be_visible(); ios.get_by_text('History').scroll_into_view_if_needed(); shot(ios, '16-bill'); fits(ios)
-    ios.get_by_role('button', name='Delete this').click(); expect(ios.locator('a.row')).to_have_count(2); ios.get_by_role('button', name='Show deleted').click(); ios.locator('.gone a').click(); ios.get_by_role('button', name='Restore this').click(); expect(ios.locator('a.row')).to_have_count(3)
+    ios.get_by_role('button', name='Delete bill').click(); expect(ios.locator('a.row')).to_have_count(2); ios.get_by_role('button', name='Show deleted').click(); ios.locator('.gone a').click(); ios.get_by_role('button', name='Restore bill').click(); expect(ios.locator('a.row')).to_have_count(3)
     # survives closing, and opens offline from the saved copy
     droid.goto(info['site']); droid.evaluate('navigator.serviceWorker.ready.then(()=>1)'); droid.wait_for_timeout(500); droid.reload(); droid.context.set_offline(True); droid.reload(); expect(droid.get_by_role('heading', level=1)).to_contain_text('You'); expect(droid.get_by_text('You’re offline')).to_be_visible(); droid.context.set_offline(False)
     # wrong PIN on another phone, then right one
@@ -130,6 +130,40 @@ try:
     s = phone('Pixel 7', viewport={'width': 320, 'height': 640}); join(s, links['Farid'], '333333'); s.get_by_role('heading', name='Keep it one tap away').wait_for()
     for r in ['/', '/add', '/settings', '/group-new']: s.goto(info['site'] + '#' + r); s.wait_for_timeout(200); fits(s)
     shot(s, '20-small')
+    # a trip in ringgit, settled in dollars, with some bills charged in dollars
+    x = phone('iPhone 15 Pro Max', storage_state=ios.context.storage_state()); x.goto(info['site'] + '#/group-new'); x.get_by_label('Name').fill('JB weekend'); x.get_by_label('Currency').select_option('MYR')
+    x.get_by_label('Wei Ling').check(); x.get_by_label('Farid').check(); x.get_by_role('button', name='Make group').click(); expect(x.locator('.title')).to_have_text('JB weekend')
+    def plus(amount, what, other=False):
+        x.get_by_role('button', name='Add a bill').click(); x.get_by_label('How much?').fill(amount); x.get_by_label('What for?').fill(what)
+        if other: x.get_by_role('radio', name='SGD').check(force=True)
+    plus('271.70', 'Brunch at Time Nook'); expect(x.get_by_label('Category')).to_have_value('food'); expect(x.get_by_role('radio', name='SGD')).to_have_count(0); x.get_by_role('button', name='Add bill').click()
+    x.get_by_role('link', name='Convert').click(); expect(x.get_by_label('Show amounts in')).to_have_value('SGD'); x.get_by_role('button', name='Save rate').click(); expect(x.get_by_role('alert')).to_contain_text('like 3.2')
+    x.get_by_role('button', name='Use Google').click(); expect(x.get_by_label('Exchange rate')).to_have_value('3.199'); x.get_by_label('Exchange rate').fill('3.2'); expect(x.get_by_text('RM100.00 shows as S$31.25.')).to_be_visible(); shot(x, '30-rate'); fits(x)
+    x.get_by_role('button', name='Save rate').click(); expect(x.get_by_role('link', name='Change rate')).to_be_visible(); expect(x.get_by_text('That’s S$56.60 at S$1 = RM3.20.')).to_be_visible() # 181.13 or .14
+    plus('5.90', 'Grab to KSL', other=True); expect(x.get_by_text('= RM18.88 at S$1 = RM3.20')).to_be_visible(); expect(x.get_by_label('Category')).to_have_value('transport'); expect(x.get_by_label('How much?')).to_have_value('5.90'); shot(x, '31-bill-other'); fits(x)
+    x.get_by_role('radio', name='MYR').check(force=True); expect(x.get_by_text('= S$1.84 at')).to_be_visible(); x.get_by_role('radio', name='SGD').check(force=True); expect(x.get_by_text('= RM18.88 at')).to_be_visible(); x.get_by_role('button', name='Add bill').click()
+    x.locator('a.row', has_text='Grab').click(); expect(x.get_by_text('Charged as S$5.90 at S$1 = RM3.20.')).to_be_visible(); expect(x.get_by_text('Transport', exact=False)).to_be_visible(); shot(x, '32-bill')
+    x.get_by_label('Edit').click(); expect(x.get_by_label('How much?')).to_have_value('5.90'); x.get_by_label('Category').select_option('fun'); x.get_by_role('button', name='Save changes').click(); x.get_by_role('button', name='See what changed').click(); expect(x.get_by_text('Category: Transport → Fun')).to_be_visible(); x.get_by_label('Back').click()
+    plus('421.20', 'Escape room'); x.get_by_label('Who paid?').select_option(label='Farid'); x.get_by_role('button', name='Add bill').click(); plus('90', 'Hotel'); x.get_by_role('button', name='Add bill').click(); expect(x.locator('a.row')).to_have_count(4); shot(x, '33-group'); fits(x)
+    x.get_by_role('link', name='Share').click(); x.wait_for_timeout(700); assert 'At S$1 = RM3.20' in x.locator('.pic').get_attribute('alt') and 'S$' in x.locator('.pic').get_attribute('alt').split('RM3.20')[1]; shot(x, '34-share')
+    x.get_by_role('radio', name='In MYR').check(force=True); x.wait_for_timeout(400); assert 'S$' not in x.locator('.pic').get_attribute('alt'); x.get_by_label('Back').click()
+    x.get_by_role('link', name='Spending').click(); expect(x.locator('.spend').first).to_contain_text('Fun'); mine = x.locator('.total strong').inner_text(); x.get_by_role('radio', name='Everyone').check(force=True); expect(x.locator('.total strong')).to_have_text('RM801.78'); assert mine != 'RM801.78'; x.locator('summary').first.click(); expect(x.get_by_text('Escape room')).to_be_visible(); shot(x, '35-spending'); fits(x); x.get_by_label('Back').click()
+    x.get_by_role('button', name='Settle up').first.click(); owe = x.locator('.eq').inner_text(); assert owe.startswith('= RM'), owe; shot(x, '36-settle')
+    x.get_by_role('radio', name='MYR').check(force=True); assert 'RM' + x.locator('#amount').input_value() in owe; expect(x.locator('.eq')).to_contain_text('= S$'); x.get_by_role('radio', name='SGD').check(force=True); fits(x)
+    left = x.evaluate("Core.debts(JSON.parse(localStorage['ohm.state']).s.expenses.filter(e => e.currency === 'MYR')).length"); x.get_by_role('button', name='Record payment').click(); expect(x.locator('a.row')).to_have_count(5)
+    assert x.evaluate("Core.debts(JSON.parse(localStorage['ohm.state']).s.expenses.filter(e => e.currency === 'MYR')).length") == left - 1, 'paying the shown amount clears the debt'
+    x.locator('a.row', has_text='Settling up').click(); expect(x.get_by_text('Paid as S$')).to_be_visible(); x.get_by_label('Back').click()
+    # a half-written bill in dollars, then the rate moves, then converting stops
+    plus('5.90', 'Taxi', other=True); x.get_by_label('Back').click(); x.get_by_role('link', name='Change rate').click(); x.get_by_label('Exchange rate').fill('3.3'); x.get_by_role('button', name='Save rate').click()
+    x.get_by_role('button', name='Add a bill').click(); expect(x.get_by_text('= RM19.47 at S$1 = RM3.30')).to_be_visible(); expect(x.get_by_label('How much?')).to_have_value('5.90'); x.get_by_label('Back').click()
+    # Google answers late: what was typed since then stays
+    x.get_by_role('link', name='Change rate').click(); x.route('**/exec', lambda r: (time.sleep(1), r.continue_()), times=1); x.get_by_role('button', name='Use Google').click(); x.get_by_label('Exchange rate').fill('3.5'); x.wait_for_timeout(1800); expect(x.get_by_label('Exchange rate')).to_have_value('3.5'); x.get_by_label('Back').click()
+    x.get_by_role('link', name='Change rate').click(); x.get_by_role('button', name='Stop converting').click(); x.get_by_role('button', name='Add a bill').click(); expect(x.get_by_label('How much?')).to_have_value('19.47'); expect(x.get_by_role('radio', name='SGD')).to_have_count(0); expect(x.locator('.who')).to_have_count(3)
+    # flipping the currency there and back leaves typed amounts alone
+    x.get_by_label('Back').click(); x.get_by_role('link', name='Convert').click(); x.get_by_label('Exchange rate').fill('3.2'); x.get_by_role('button', name='Save rate').click(); x.get_by_role('button', name='Add a bill').click(); x.get_by_label('How much?').fill('1500'); x.get_by_role('radio', name='Amounts').check(force=True)
+    vals = x.locator('.val'); [vals.nth(i).fill(v) for i, v in enumerate(['411.17', '323.46', '765.37'])]; x.get_by_role('radio', name='Percent').check(force=True); x.get_by_role('radio', name='SGD').check(force=True); x.get_by_role('radio', name='MYR').check(force=True); x.get_by_role('radio', name='Amounts').check(force=True)
+    assert [v.input_value() for v in vals.all()] == ['411.17', '323.46', '765.37']; x.get_by_label('Back').click()
+    x.get_by_role('link', name='Change rate').click(); x.get_by_role('button', name='Stop converting').click(); expect(x.get_by_role('link', name='Convert')).to_be_visible(); expect(x.get_by_text('That’s S$')).to_have_count(0)
     # security: a bill name with code in it is only text; the PIN is never kept on the phone; signing out clears it; no running inside another page
     x = phone('Pixel 7', storage_state=ios.context.storage_state()); x.goto(info['site'] + '#/add'); x.wait_for_timeout(500)
     if x.locator('a.row, button.row').count(): x.locator('a.row, button.row').first.click()
