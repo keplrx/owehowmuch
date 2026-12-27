@@ -273,6 +273,7 @@ function state_(db, me) {
   return {
     rev: db.rev,
     me: me.id,
+    debts: 'simplified', // tells phones how this version works out who owes whom
     people: db.table('People').records.map(personView_),
     groups: groups.map(function (g) { return view_('Groups', g); }),
     expenses: db.table('Expenses').records.filter(function (x) { return mine[x.groupId]; }).map(function (x) { return view_('Expenses', x); })
@@ -646,7 +647,7 @@ function needMembers_(db, ids, old) {
 
 function billsIn_(db, groupId) { return db.table('Expenses').records.filter(function (x) { return x.groupId === groupId; }); }
 
-/* Nobody leaves a group while they owe or are owed, even if it cancels out overall. */
+/* Nobody leaves a group while they owe or are owed. */
 function needSettled_(db, bills, leaving) {
   if (!leaving.length) return;
   Core.debts(bills).forEach(function (d) {

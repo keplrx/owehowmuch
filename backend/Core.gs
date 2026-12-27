@@ -112,31 +112,53 @@ var Core = (function () {
     return out;
   }
 
-  /* Who owes whom, from the bills they actually shared (not simplified). -> [{from,to,amount,currency}] */
+  /* Who should pay whom, in the fewest payments that clear everyone. Worked out from balances, so someone may
+     pay a person they never shared a bill with. Paying any one of these leaves one fewer. -> [{from,to,amount,currency}] */
   function debts(expenses) {
-    var net = {}; // cur -> "a b" (a<b) -> amount a owes b
-    expenses.forEach(function (e) {
-      if (e.deleted) return;
-      var b = balances([e])[e.currency], ids = Object.keys(b).sort();
-      var owe = ids.filter(function (i) { return b[i] < 0; }), due = ids.filter(function (i) { return b[i] > 0; });
-      var c = net[e.currency] || (net[e.currency] = {}), i = 0, j = 0;
-      while (i < owe.length && j < due.length) {
-        var amt = Math.min(-b[owe[i]], b[due[j]]), a = owe[i], z = due[j];
-        var key = a < z ? a + ' ' + z : z + ' ' + a;
-        c[key] = (c[key] || 0) + (a < z ? amt : -amt);
-        b[a] += amt; b[z] -= amt;
-        if (!b[a]) i++;
-        if (!b[z]) j++;
+    var all = balances(expenses), out = [];
+    Object.keys(all).sort().forEach(function (cur) {
+      var net = all[cur], ids = Object.keys(net).filter(function (p) { return net[p]; }).sort();
+      circles(ids, net).forEach(function (ring) { clear(ring, net, cur, out); });
+    });
+    return out.sort(function (a, b) { return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : b.amount - a.amount || (a.from + a.to < b.from + b.to ? -1 : 1); });
+  }
+
+  /* Split people into as many separate circles as possible, each of which settles up within itself. Every extra
+     circle saves a payment. Tries every combination, so past 12 people it settles for one big circle. */
+  function circles(ids, net) {
+    var n = ids.length;
+    if (!n) return [];
+    if (n > 12) return [ids];
+    var size = 1 << n, total = [0], best = [0], drop = [0], m, i;
+    for (m = 1; m < size; m++) {
+      best[m] = -1;
+      for (i = 0; i < n; i++) if (m & (1 << i)) {
+        var rest = m ^ (1 << i);
+        total[m] = total[rest] + net[ids[i]];
+        if (best[rest] > best[m]) { best[m] = best[rest]; drop[m] = i; }
       }
-    });
+      if (total[m] === 0) best[m]++;
+    }
     var out = [];
-    Object.keys(net).sort().forEach(function (cur) {
-      Object.keys(net[cur]).sort().forEach(function (key) {
-        var v = net[cur][key], p = key.split(' ');
-        if (v) out.push({ from: v > 0 ? p[0] : p[1], to: v > 0 ? p[1] : p[0], amount: Math.abs(v), currency: cur });
-      });
-    });
-    return out.sort(function (a, b) { return a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : b.amount - a.amount; });
+    for (m = size - 1; m; m ^= 1 << drop[m]) {
+      if (total[m] === 0) out.push([]);
+      out[out.length - 1].push(ids[drop[m]]);
+    }
+    return out;
+  }
+
+  /* Line up those who owe against those who are owed. Going by id, not size, means paying one leaves the others as they were. */
+  function clear(ring, net, cur, out) {
+    ring = ring.slice().sort();
+    var owe = ring.filter(function (p) { return net[p] < 0; }), due = ring.filter(function (p) { return net[p] > 0; });
+    var i = 0, j = 0, a = owe.length ? -net[owe[0]] : 0, b = due.length ? net[due[0]] : 0;
+    while (i < owe.length && j < due.length) {
+      var amt = Math.min(a, b);
+      out.push({ from: owe[i], to: due[j], amount: amt, currency: cur });
+      a -= amt; b -= amt;
+      if (!a && ++i < owe.length) a = -net[owe[i]];
+      if (!b && ++j < due.length) b = net[due[j]];
+    }
   }
 
   function validDate(s) {

@@ -65,6 +65,8 @@ section { padding: 26px 20px 0; }
 .tight { padding-top: 12px; display: flex; align-items: center; }
 .tight .link { display: inline-flex; align-items: center; }
 
+.pic { display: block; width: 100%; border-radius: 14px; min-height: 200px; background: var(--bottle); }
+
 /* Forms */
 .top { padding: calc(8px + env(safe-area-inset-top)) 20px 0; }
 .top .bar { margin-bottom: 0; }

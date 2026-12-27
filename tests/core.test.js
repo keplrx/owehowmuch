@@ -69,3 +69,21 @@ test('dates', () => {
   for (const d of ['2026-12-27', '2028-02-29']) assert.ok(C.validDate(d));
   for (const d of ['2026-02-29', '2026-13-01', '27/12/2026', '1999-01-01', '']) assert.ok(!C.validDate(d));
 });
+test('debts are the fewest payments, and paying one always leaves one fewer', () => {
+  const net = o => [bill({ payers: Object.fromEntries(Object.entries(o).filter(x => x[1] > 0)), shares: Object.fromEntries(Object.entries(o).filter(x => x[1] < 0).map(([k, v]) => [k, -v])) })];
+  assert.deepEqual(C.debts(net({ a: -10, b: -20, c: 20, d: 10 })).map(d => d.from + d.to + d.amount), ['bc20', 'ad10']);
+  const zero = (v) => { let best = 0; const go = (i, sums) => { if (i === v.length) { if (sums.every(s => !s)) best = Math.max(best, sums.length); return; } for (let k = 0; k <= sums.length; k++) { const n = sums.slice(); n[k] = (n[k] || 0) + v[i]; go(i + 1, n); } }; go(0, []); return v.length - best; };
+  let s = 3, moved = 0, tried = 0; const rnd = n => (s = (s * 48271) % 2147483647) % n;
+  for (let i = 0; i < 400; i++) {
+    const n = 2 + rnd(5), v = Array.from({ length: n }, () => (1 + rnd(6)) * (rnd(2) ? 1 : -1)); v.push(-v.reduce((a, b) => a + b, 0));
+    const o = {}; v.forEach((x, k) => { if (x) o['p' + k] = x; });
+    let xs = net(o), d = C.debts(xs);
+    assert.equal(d.length, zero(Object.values(o)), JSON.stringify(o));
+    while (d.length) {
+      const p = d[rnd(d.length)], want = d.filter(x => x !== p); xs = xs.concat(bill({ payers: { [p.from]: p.amount }, shares: { [p.to]: p.amount } }));
+      const next = C.debts(xs); assert.equal(next.length, d.length - 1); tried++; if (JSON.stringify(next) !== JSON.stringify(want)) moved++; d = next;
+    }
+  }
+  console.log('list reshuffled after a payment in', moved, 'of', tried);
+  const big = {}; for (let k = 0; k < 49; k++) big['q' + k] = k % 2 ? 7 : -7; big.z = 7; assert.ok(C.debts(net(big)).length <= 49);
+});

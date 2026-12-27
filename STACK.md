@@ -9,6 +9,7 @@ Stage 1, December 2026.
 | Phone app | Every screen. Plain HTML, CSS and JavaScript, no framework and no build step | `docs/` on GitHub Pages |
 | Shared maths | Reads amounts, splits bills, works out balances. The same file runs on phone and server, so they can't disagree by a cent | `docs/core.js`, copied to `backend/Core.gs` |
 | Split switcher | Carries a split between Equally, Amounts, Percent and Shares. The last split you typed is the original; other views are worked out from it, so switching never resets it | `docs/splits.js`, phone only |
+| Share screen | Draws the picture and writes the text for your group chat, on the phone | `docs/share.js`, phone only |
 | Backend | Checks who you are, checks every bill, saves it | `backend/Code.gs` in Apps Script |
 | Data | One Google Sheet, readable columns plus a `json` column the app uses | Your Drive |
 | Backups | A copy every night, newest 14 kept | Drive folder `OweHowMuch backups` |
@@ -24,6 +25,7 @@ Stage 1, December 2026.
 ## Rules worth knowing
 - Money is whole cents, never decimals inside the code.
 - Balances are always added up from the bills, never stored.
+- Who pays who is always the fewest payments that clear the group, so you may pay someone you never shared a bill with. Past 12 people with a balance it's close to the fewest.
 - Leftover cents go round the table from a starting point set by the bill's id, so it isn't always the same person.
 - If two people record the same payment, the second is stopped and shown the new amount.
 - If two people edit the same bill, the second is told and nothing is overwritten.
@@ -49,6 +51,6 @@ Tested: the splitting maths (100,000 random bills), every backend action, 700 ra
 Not tested: anything on real Google or a real phone. Step 4 of [SETUP.md](SETUP.md) covers the parts most likely to surprise.
 
 ## Still to come
-- **Stage 2**: several currencies in one group with saved rates, simplified debts
+- **Stage 2**: several currencies in one group with saved rates (simplified debts are done)
 - **Stage 3**: receipt photos in Drive, itemised bills with GST and service charge
 - **Stage 4**: adding bills offline, recurring bills, CSV export

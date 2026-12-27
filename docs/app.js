@@ -220,9 +220,22 @@
     if (!owed.length && !owe.length) return h('span', { class: 'small' }, open ? 'Evens out' : 'All square');
     return [owed.length ? h('div', {}, h('span', { class: 'small' }, 'You’re owed '), h('div', { class: 'amt owed' }, owed.join(' + '))) : null, owe.length ? h('div', {}, h('span', { class: 'small' }, 'You owe '), h('div', { class: 'amt owe' }, owe.join(' + '))) : null];
   }
+  /* What's between you and each person, added up over your groups. Each group is simplified on its own, as that's where it gets settled. */
+  function myDebts() {
+    var net = {};
+    state.groups.forEach(function (g) { Core.debts(inGroup(g.id)).forEach(function (d) {
+      if (d.from !== state.me && d.to !== state.me) return;
+      var owed = d.to === state.me, k = d.currency + ' ' + (owed ? d.from : d.to);
+      net[k] = (net[k] || 0) + (owed ? d.amount : -d.amount);
+    }); });
+    return Object.keys(net).filter(function (k) { return net[k]; }).sort(function (a, b) { return Math.abs(net[b]) - Math.abs(net[a]); }).map(function (k) {
+      var p = k.split(' '), v = net[k];
+      return { from: v > 0 ? p[1] : state.me, to: v > 0 ? state.me : p[1], amount: Math.abs(v), currency: p[0] };
+    });
+  }
   function home() {
     var live = state.groups.filter(function (g) { return !g.archived; }), old = state.groups.filter(function (g) { return g.archived; });
-    var ds = Core.debts(state.expenses).filter(function (d) { return d.from === state.me || d.to === state.me; });
+    var ds = myDebts();
     function row(g) {
       var fresh = newCount(g);
       return h('li', {}, h('a', { class: 'row', href: '#/g/' + g.id }, h('span', { class: 'main' }, h('strong', {}, g.name), h('span', { class: 'small' }, listed(g.memberIds.map(function (id) { return name(id, g.memberIds[0] !== id); }))), fresh ? h('span', { class: 'new' }, fresh + ' new') : null), h('span', { class: 'end' }, netLabel(mine(inGroup(g.id)), mineOpen(inGroup(g.id))))));
@@ -297,13 +310,33 @@
       h('div', { class: 'bar' }, back('/'), h('div', { class: 'title' }, g.name), icon('sync', 'Refresh', function () { sync(true); }), icon('edit', 'Edit group', function () { go('/group-edit/' + g.id); })),
       h('h1', { class: 'say' }, sentence(mine(all), mineOpen(all))), g.archived ? h('p', { class: 'lines' }, 'This group is archived, so its bills can’t change.') : null),
     h('section', { class: 'tight' }, h('a', { class: 'link', href: '#/activity/' + g.id }, 'Activity'), fresh ? h('span', { class: 'new' }, fresh + ' new') : null),
-    ds.length ? h('section', {}, h('h2', {}, 'Who owes whom'), h('ul', { class: 'rows' }, ds.map(function (d) {
+    ds.length ? h('section', {}, h('div', { class: 'head' }, h('h2', {}, 'Who pays who'), h('a', { class: 'link', href: '#/share/' + g.id }, 'Share')), h('p', { class: 'small' }, 'The fewest payments that clear everyone.'), h('ul', { class: 'rows' }, ds.map(function (d) {
       return h('li', { class: 'row' }, h('span', { class: 'main' }, debtText(d), h('span', { class: 'amt' }, Core.format(d.amount, d.currency))),
         g.archived ? null : h('button', { class: 'btn line mini', 'aria-label': 'Settle up: ' + debtText(d) + Core.format(d.amount, d.currency), onclick: function () { go('/settle/' + g.id + '/' + d.from + '/' + d.to + '/' + d.currency); } }, 'Settle up'));
     }))) : null,
     h('section', {}, h('div', { class: 'head' }, h('h2', {}, 'Bills'), gone ? h('button', { class: 'link', onclick: function () { groupPage(g, !showDeleted); } }, showDeleted ? 'Hide deleted' : 'Show deleted') : null),
       list.children.length ? list : h('p', { class: 'empty' }, 'Nothing here yet. Add the first bill and everyone in the group will see it.')),
     g.archived ? null : dock('Add a bill', '/add/' + g.id));
+  }
+
+  /* ---------- share ---------- */
+  function sharePage(g, keep) {
+    if (!keep) sync(); // send the latest, not what this phone last saw
+    var who = function (id) { return person(id).name; }; // real names: 'You' means nothing in a group chat
+    var info = { title: g.name, when: when(Date.now()), debts: Core.debts(inGroup(g.id)).map(function (d) { return { fromId: d.from, from: who(d.from), to: who(d.to), amount: Core.format(d.amount, d.currency) }; }) };
+    var words = Share.text(info), pic = h('img', { class: 'pic', alt: words }), send = h('button', { class: 'btn pink', disabled: true }, 'Share picture');
+    show(topBar('Share ' + g.name, '/g/' + g.id), h('section', { class: 'stack' },
+      offline ? h('p', { class: 'err' }, 'You’re offline, so this may be out of date.') : null, pic, send,
+      h('button', { class: 'btn line', onclick: function () { copy(words, 'Copied. Paste it in your chat.'); } }, 'Copy as text')));
+    Share.picture(info).then(function (p) {
+      pic.src = p.url; send.disabled = false;
+      var can = false; try { can = !!navigator.canShare && navigator.canShare({ files: [p.file] }); } catch (x) {}
+      if (!can) send.textContent = 'Save picture';
+      send.onclick = function () {
+        if (can) return navigator.share({ files: [p.file] }).catch(function (x) { if (x.name !== 'AbortError') toast('Couldn’t share it. Press and hold the picture to save it.'); });
+        var a = h('a', { href: URL.createObjectURL(p.file), download: g.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() + ' owes.png' }); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      };
+    }, function () { pic.remove(); send.remove(); toast('Couldn’t draw the picture. Copy the text instead.'); });
   }
 
   /* ---------- one bill ---------- */
@@ -447,8 +480,9 @@
       var ex = { id: d.id, groupId: g.id, type: 'settlement', description: 'Settling up', amount: amt, currency: cur, date: d.date, payers: {}, splitType: 'exact', splitInput: {}, note: d.note.trim() };
       ex.payers[from] = amt; ex.splitInput[to] = amt;
       var print = JSON.stringify(ex); if (d.print !== print) { d.print = print; d.op = Api.newId(); }
+      // Left out for a backend from before debts were simplified, which would compare it with a different sum.
       // owedSeen lets the server stop a second person recording the same payment.
-      save(form, { action: 'saveExpense', expense: ex, baseVersion: d.base, opId: d.op, owedSeen: e ? undefined : owed }, { key: key, d: d, edit: '/edit/' + d.id, say: 'Payment recorded', to: function () { return '/g/' + g.id; } });
+      save(form, { action: 'saveExpense', expense: ex, baseVersion: d.base, opId: d.op, owedSeen: e || state.debts !== 'simplified' ? undefined : owed }, { key: key, d: d, edit: '/edit/' + d.id, say: 'Payment recorded', to: function () { return '/g/' + g.id; } });
     } },
       h('p', {}, 'Use this once the money has changed hands. OweHowMuch keeps the record; it doesn’t send money.'),
       h('div', {}, h('label', { for: 'amount' }, name(from) + ' paid ' + name(to, true)), h('div', { class: 'money' }, h('span', {}, Core.CURRENCIES[cur][1]), h('input', { id: 'amount', value: d.amount, inputmode: Core.CURRENCIES[cur][0] ? 'decimal' : 'numeric', autocomplete: 'off', oninput: function (ev) { d.amount = ev.target.value; } }))),
@@ -531,6 +565,7 @@
     if (inv) { if (wantInstall && !standalone) return install(); return go('/', true); }
     var p = raw.split('/').slice(1), g, e;
     if (p[0] === 'g' && (g = group(p[1]))) groupPage(g);
+    else if (p[0] === 'share' && (g = group(p[1]))) sharePage(g, keep === true);
     else if (p[0] === 'activity' && (g = group(p[1]))) activityPage(g, keep === true);
     else if (p[0] === 'b' && (e = bill(p[1]))) billPage(e);
     else if (p[0] === 'add' && !p[1]) pickGroup();

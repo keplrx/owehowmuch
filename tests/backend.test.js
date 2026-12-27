@@ -534,20 +534,21 @@ test('dev server: API, forced failures and dropped replies', async () => {
 
 /* ---------- From the independent review ---------- */
 
-test('nobody leaves with debts that merely cancel out, and people who left can still settle', () => {
+test('someone square overall can leave, and people who left can still settle', () => {
   const a = app('Bea', 'Cal'), { nash, bea, cal } = a, g = a.group(nash, [nash, bea, cal]);
-  good(save(bea, bill(g, bea, [nash], 1000)));          // Nash owes Bea 10
-  const second = bill(g, nash, [cal], 1000);
-  good(save(nash, second));                             // Cal owes Nash 10, so Nash nets to zero
-  const drop = who => bea.call('saveGroup', { group: { ...g, memberIds: [nash, bea, cal].filter(p => p !== who).map(p => p.id) }, baseVersion: 1, opId: id('op') });
-  fails(drop(nash), 'invalid');
-  good(save(cal, pay(g, cal, nash, 1000)));
-  good(drop(cal));
-  // Deleting the payment brings Cal's debt back; it must still be payable.
-  const paid = good(nash.call('sync')).state.expenses.find(e => e.type === 'settlement');
-  good(nash.call('deleteExpense', { id: paid.id, deleted: true, baseVersion: 1, opId: id('op') }));
-  good(save(nash, pay(g, cal, nash, 1000)));
-  fails(save(nash, bill(g, nash, [cal], 500)), 'invalid'); // but no new bills for them
+  good(save(bea, bill(g, bea, [nash], 1000)));
+  good(save(nash, bill(g, nash, [cal], 1000)));          // Nash nets to zero: Cal pays Bea
+  const x = good(nash.call('sync')).state; assert.equal(x.debts, 'simplified');
+  assert.deepEqual(Core.debts(x.expenses), [{ from: cal.id, to: bea.id, amount: 1000, currency: 'SGD' }]);
+  const only = (v, ...p) => bea.call('saveGroup', { group: { ...g, memberIds: p.map(q => q.id) }, baseVersion: v, opId: id('op') });
+  fails(only(1, nash, bea), 'invalid');
+  good(only(1, bea, cal));
+  const paid = pay(g, cal, bea, 1000);
+  good(cal.call('saveExpense', { expense: paid, baseVersion: 0, opId: id('op'), owedSeen: 1000 }));
+  good(only(2, bea));
+  good(bea.call('deleteExpense', { id: paid.id, deleted: true, baseVersion: 1, opId: id('op') })); // brings Cal's debt back
+  good(save(bea, pay(g, cal, bea, 1000)));
+  fails(save(bea, bill(g, bea, [cal], 500)), 'invalid'); // but no new bills for them
   clean(a.m);
 });
 test('the same payment recorded by two people goes in once', () => {

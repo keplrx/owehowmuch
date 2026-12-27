@@ -57,7 +57,7 @@ Owner only (else `forbidden`):
 - `reissue {id}` → `{code, state}`: new code, PIN cleared, all that person's sessions revoked
 - `setActive {id, active}` → `{state}`; the owner can't be deactivated
 
-`state = {rev, me:personId, people:[{id,name,role,active,joined}], groups:[...], expenses:[...]}`. Groups and expenses only for groups you're in, deleted expenses included, `opId` left out. Everyone in the app sees everyone's name. `joined` = has set a PIN.
+`state = {rev, me:personId, debts:'simplified', people:[{id,name,role,active,joined}], groups:[...], expenses:[...]}`. Groups and expenses only for groups you're in, deleted expenses included, `opId` left out. Everyone in the app sees everyone's name. `joined` = has set a PIN.
 
 ## Write semantics
 - Create: `baseVersion:0`, id must not exist. Update: `baseVersion` must equal the stored version, else `conflict`.
@@ -71,7 +71,7 @@ Owner only (else `forbidden`):
 - amount 1..Core.MAX_AMOUNT; payers non-negative integers summing to amount; payers and splitInput keys all current members, or people already on that same record
 - date a real calendar date, 2000-01-01..one year ahead
 - creator must be a member of the group; memberIds unique, existing, active on add, 1..50. Creating or editing an archived group's expenses → `invalid`
-- a member can be removed only if no debt in that group (`Core.debts`) involves them, even if theirs cancel out
+- a member can be removed only if no debt in that group involves them. `Core.debts` is the fewest payments that clear everyone, so that means a zero balance
 - a settlement may involve anyone who appears on a bill in that group, so people who have left can still clear old debts
 - an expense can't move group or change type
 - request body over 100 KB → `invalid`
