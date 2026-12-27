@@ -43,7 +43,7 @@ Public:
 - `hello {code}` → `{name, hasPin}`; unknown or inactive → `auth`
 - `join {code, pin}` → `{token, state}`. PIN is exactly 6 digits. First join sets it; later joins check it. 5 wrong → locked 15 min. A correct PIN while locked is still refused.
 
-With `token` (inactive person or revoked session → `auth`):
+With `token` (inactive person, revoked session, or signed in over 90 days ago → `auth`):
 - `sync {rev?}` → `{unchanged:true, rev}` or `{state}`
 - `saveGroup {group:{id,name,currency,memberIds}, baseVersion, opId}` → `{state}`
 - `archiveGroup {id, archived, baseVersion, opId}` → `{state}`

@@ -10,6 +10,7 @@ const MAX_BODY = 100 * 1024;                               // bytes
 const MAX_TRIES = 5;                                       // wrong PINs before a lock
 const LOCK_MS = 15 * 60 * 1000;
 const LOCK_WAIT_MS = 15000;
+const SESSION_MS = 90 * 24 * 60 * 60 * 1000;                   // then the PIN is needed again
 const BACKUP_FOLDER = 'OweHowMuch backups';
 const BACKUPS_KEPT = 14;
 
@@ -324,7 +325,8 @@ function signIn_(db, token) {
     const hash = hmac_('token', token);
     db.table('Sessions').records.forEach(function (s) { if (same_(s.tokenHash, hash)) session = s; });
   }
-  const me = session && session.revoked === false ? db.table('People').byKey[session.personId] : null;
+  const live = session && session.revoked === false && Date.now() - session.createdAt < SESSION_MS; // no date counts as expired
+  const me = live ? db.table('People').byKey[session.personId] : null;
   if (!me || me.active !== true) fail_('auth', 'You’re signed out. Open your invite link again.');
   return { me: me, session: session };
 }

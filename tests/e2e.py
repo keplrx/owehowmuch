@@ -130,6 +130,17 @@ try:
     s = phone('Pixel 7', viewport={'width': 320, 'height': 640}); join(s, links['Farid'], '333333'); s.get_by_role('heading', name='Keep it one tap away').wait_for()
     for r in ['/', '/add', '/settings', '/group-new']: s.goto(info['site'] + '#' + r); s.wait_for_timeout(200); fits(s)
     shot(s, '20-small')
+    # security: a bill name with code in it is only text; the PIN is never kept on the phone; signing out clears it; no running inside another page
+    x = phone('Pixel 7', storage_state=ios.context.storage_state()); x.goto(info['site'] + '#/add'); x.wait_for_timeout(500)
+    if x.locator('a.row, button.row').count(): x.locator('a.row, button.row').first.click()
+    evil = '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>'
+    x.get_by_label('What for?').fill(evil); x.get_by_label('How much?').fill('10'); x.get_by_role('button', name='Add bill').click(); expect(x.get_by_text('<img src=x').first).to_be_visible()
+    assert x.evaluate('window.pwned === undefined && !document.querySelector("#app img, #app script")')
+    kept = x.evaluate("JSON.stringify(Object.entries(localStorage).concat(Object.entries(sessionStorage))) + document.cookie"); assert '123456' not in kept, 'PIN kept on the phone'
+    f = phone('Pixel 7', storage_state=ios.context.storage_state()); f.route('**/framed.html', lambda r: r.fulfill(content_type='text/html', body='<iframe src="' + info['site'] + '"></iframe>')); f.goto(base + '/framed.html')
+    expect(f.frame_locator('iframe').get_by_text('Open OweHowMuch in its own tab.')).to_be_visible(); assert f.frame_locator('iframe').locator('a, button').count() == 0
+    x.on('dialog', lambda d: d.accept()); x.goto(info['site'] + '#/settings'); x.get_by_role('button', name='Sign out').click(); expect(x.get_by_text('You’re signed out.')).to_be_visible()
+    assert x.evaluate("Object.keys(localStorage).filter(k => k.startsWith('ohm.'))") == []
     assert ios.evaluate("localStorage.getItem('other.app')") == 'keep'; assert not errors, errors
     print('E2E PASS')
 finally: srv.kill()

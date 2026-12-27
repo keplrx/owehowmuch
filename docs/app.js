@@ -2,6 +2,8 @@
    bill name can't inject code. The address after # is the current screen, so Back works on Android. */
 (function () {
   'use strict';
+  // Another site could show this page inside itself and trick someone into tapping it, so only run in our own tab.
+  if (window.top !== window.self) { document.getElementById('app').textContent = 'Open OweHowMuch in its own tab.'; return; }
   var S = Api.get('session');            // {dep, code, token}
   var seen = S && Api.get('state');      // last data seen, drawn straight away, only if it belongs to this sign-in
   var state = seen && seen.t === S.token ? seen.s : null;
@@ -540,7 +542,7 @@
   function settings() {
     var out = h('button', { class: 'btn line', onclick: function () {
       if (!confirm('Sign out on this device? You’ll need your invite link and PIN to get back in.')) return;
-      var old = S; forget();
+      var old = S; forget(); Api.set('seen', null);
       Api.call(old.dep, { action: 'logout', token: old.token }).catch(function () {});
       history.replaceState(null, '', location.pathname); gate(null, 'You’re signed out.');
     } }, 'Sign out');

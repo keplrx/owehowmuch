@@ -33,7 +33,7 @@ Stage 1, December 2026.
 - Someone can't be taken out of a group while they owe or are owed.
 
 ## Privacy and security
-- An invite link is a long random code, plus a 6-digit PIN. Five wrong PINs lock that person for 15 minutes.
+- An invite link is a long random code, plus a 6-digit PIN. Five wrong PINs lock that person for 15 minutes. A sign-in lasts 90 days.
 - Codes, PINs and sign-ins are stored as fingerprints that can't be turned back. The one exception is your own code, on the Start tab.
 - The backend address is only in invite links, never in this repo.
 - **You can read everything in the Sheet, including groups you aren't in.** The app tells friends this in Settings.

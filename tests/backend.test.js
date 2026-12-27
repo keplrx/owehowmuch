@@ -560,3 +560,13 @@ test('the same payment recorded by two people goes in once', () => {
   assert.deepEqual(Core.debts(good(bea.call('sync')).state.expenses), []);
   clean(a.m);
 });
+
+test('a sign-in lasts 90 days, then the PIN is needed again', () => {
+  const { m, nash } = app();
+  const DAY = 24 * 60 * MIN;
+  m.clock.advance(89 * DAY); good(nash.call('sync'));
+  m.clock.advance(2 * DAY); fails(nash.call('sync'), 'auth');
+  fails(nash.call('saveGroup', { group: {}, baseVersion: 0, opId: id('op') }), 'auth');
+  const again = good(m.post({ action: 'join', code: nash.code, pin: '123456' }));
+  good(m.post({ action: 'sync', token: again.token }));
+});
