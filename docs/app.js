@@ -224,7 +224,8 @@
     var live = state.groups.filter(function (g) { return !g.archived; }), old = state.groups.filter(function (g) { return g.archived; });
     var ds = Core.debts(state.expenses).filter(function (d) { return d.from === state.me || d.to === state.me; });
     function row(g) {
-      return h('li', {}, h('a', { class: 'row', href: '#/g/' + g.id }, h('span', { class: 'main' }, h('strong', {}, g.name), h('span', { class: 'small' }, listed(g.memberIds.map(function (id) { return name(id, g.memberIds[0] !== id); })))), h('span', { class: 'end' }, netLabel(mine(inGroup(g.id)), mineOpen(inGroup(g.id))))));
+      var fresh = newCount(g);
+      return h('li', {}, h('a', { class: 'row', href: '#/g/' + g.id }, h('span', { class: 'main' }, h('strong', {}, g.name), h('span', { class: 'small' }, listed(g.memberIds.map(function (id) { return name(id, g.memberIds[0] !== id); }))), fresh ? h('span', { class: 'new' }, fresh + ' new') : null), h('span', { class: 'end' }, netLabel(mine(inGroup(g.id)), mineOpen(inGroup(g.id))))));
     }
     show(h('div', { class: 'answer' },
       h('div', { class: 'bar' }, h('div', { class: 'title' }, 'OweHowMuch'), icon('sync', 'Refresh', function () { sync(true); }), icon('gear', 'Settings', function () { go('/settings'); })),
@@ -238,6 +239,42 @@
   }
   function dock(text, to) { return h('div', { class: 'dock' }, h('button', { class: 'btn pink', onclick: function () { go(to); } }, text)); }
 
+  /* ---------- activity ---------- */
+  /* Worked out from the bills already on the phone: when each was added, and its latest change.
+     Every edit in between is in the bill's own History. */
+  function events(g) {
+    var out = [{ at: g.createdAt, by: g.createdBy, text: 'made this group' }];
+    if (g.version > 1) out.push({ at: g.updatedAt, by: g.updatedBy, text: 'updated the group' });
+    inGroup(g.id).forEach(function (e) {
+      var pay = e.type === 'settlement', what = pay ? name(Object.keys(e.payers)[0], true) + ' paying ' + name(Object.keys(e.shares)[0], true) : e.description;
+      out.push({ at: e.createdAt, by: e.createdBy, bill: e, text: (pay ? 'recorded ' : 'added ') + what });
+      if (e.version > 1) out.push({ at: e.updatedAt, by: e.updatedBy, bill: e, text: (e.deleted ? 'deleted ' : 'updated ') + what });
+    });
+    return out.sort(function (a, b) { return b.at - a.at; });
+  }
+  /* The time up to which this phone has seen a group's activity. A group's first appearance counts as seen. */
+  function seenUpTo(g, mark) {
+    var all = Api.get('seen'); if (!all || all.me !== state.me) all = { me: state.me, groups: {} };
+    if (mark || !(g.id in all.groups)) { all.groups[g.id] = events(g)[0].at; Api.set('seen', all); }
+    return all.groups[g.id];
+  }
+  function isNew(ev, since) { return ev.at > since && ev.by !== state.me; }
+  function newCount(g) { var since = seenUpTo(g); return events(g).filter(function (ev) { return isNew(ev, since); }).length; }
+  var since = {};
+  function activityPage(g, keep) {
+    if (!keep || !(g.id in since)) since[g.id] = seenUpTo(g); // new marks stay put while you're reading
+    var last = null, list = h('ul', { class: 'rows' });
+    events(g).forEach(function (ev) {
+      var d = new Date(ev.at), day = niceDate(d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2));
+      if (day !== last) { list.append(h('li', { class: 'day' }, day)); last = day; }
+      var inside = [h('span', { class: 'main' }, h('span', {}, name(ev.by) + ' ' + ev.text), h('div', { class: 'small' }, d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), isNew(ev, since[g.id]) ? h('span', { class: 'new' }, 'New') : null)),
+        ev.bill ? h('span', { class: 'end amt' }, Core.format(ev.bill.amount, ev.bill.currency)) : null];
+      list.append(h('li', {}, ev.bill ? h('a', { class: 'row', href: '#/b/' + ev.bill.id }, inside) : h('div', { class: 'row' }, inside)));
+    });
+    show(topBar(g.name + ' activity', '/g/' + g.id), h('section', {}, list));
+    seenUpTo(g, true);
+  }
+
   /* ---------- group ---------- */
   function billRow(e) {
     var pays = Object.keys(e.payers), sub, end, my = (e.payers[state.me] || 0) - (e.shares[state.me] || 0);
@@ -250,7 +287,7 @@
     return h('li', { class: e.deleted ? 'gone' : '' }, h('a', { class: 'row', href: '#/b/' + e.id }, h('span', { class: 'main' }, h('strong', {}, e.description), h('span', { class: 'small' }, sub)), h('span', { class: 'end' }, end)));
   }
   function groupPage(g, showDeleted) {
-    var all = inGroup(g.id), ds = Core.debts(all), gone = all.filter(function (e) { return e.deleted; }).length, last = null, list = h('ul', { class: 'rows' });
+    var fresh = newCount(g), all = inGroup(g.id), ds = Core.debts(all), gone = all.filter(function (e) { return e.deleted; }).length, last = null, list = h('ul', { class: 'rows' });
     ds.sort(function (a, b) { var m = function (d) { return d.from === state.me || d.to === state.me ? 0 : 1; }; return m(a) - m(b); });
     all.filter(function (e) { return showDeleted || !e.deleted; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt; }).forEach(function (e) {
       if (e.date !== last) { list.append(h('li', { class: 'day' }, niceDate(e.date))); last = e.date; }
@@ -259,6 +296,7 @@
     show(h('div', { class: 'answer' },
       h('div', { class: 'bar' }, back('/'), h('div', { class: 'title' }, g.name), icon('sync', 'Refresh', function () { sync(true); }), icon('edit', 'Edit group', function () { go('/group-edit/' + g.id); })),
       h('h1', { class: 'say' }, sentence(mine(all), mineOpen(all))), g.archived ? h('p', { class: 'lines' }, 'This group is archived, so its bills can’t change.') : null),
+    h('section', { class: 'tight' }, h('a', { class: 'link', href: '#/activity/' + g.id }, 'Activity'), fresh ? h('span', { class: 'new' }, fresh + ' new') : null),
     ds.length ? h('section', {}, h('h2', {}, 'Who owes whom'), h('ul', { class: 'rows' }, ds.map(function (d) {
       return h('li', { class: 'row' }, h('span', { class: 'main' }, debtText(d), h('span', { class: 'amt' }, Core.format(d.amount, d.currency))),
         g.archived ? null : h('button', { class: 'btn line mini', 'aria-label': 'Settle up: ' + debtText(d) + Core.format(d.amount, d.currency), onclick: function () { go('/settle/' + g.id + '/' + d.from + '/' + d.to + '/' + d.currency); } }, 'Settle up'));
@@ -493,6 +531,7 @@
     if (inv) { if (wantInstall && !standalone) return install(); return go('/', true); }
     var p = raw.split('/').slice(1), g, e;
     if (p[0] === 'g' && (g = group(p[1]))) groupPage(g);
+    else if (p[0] === 'activity' && (g = group(p[1]))) activityPage(g, keep === true);
     else if (p[0] === 'b' && (e = bill(p[1]))) billPage(e);
     else if (p[0] === 'add' && !p[1]) pickGroup();
     else if (p[0] === 'add' && (g = group(p[1])) && !g.archived) billForm(g);

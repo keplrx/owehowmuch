@@ -77,6 +77,10 @@ try:
     ios.get_by_label('What for?').fill('Cab home'); ios.get_by_role('button', name='Save changes').click(); expect(ios.get_by_role('heading', level=1)).to_contain_text('Cab home')
     droid.get_by_label('What for?').fill('Taxi'); droid.get_by_role('button', name='Save changes').click(); expect(droid.get_by_role('alert')).to_contain_text('changed this'); shot(droid, '15-conflict')
     droid.get_by_role('button', name='Load their version').click(); expect(droid.get_by_label('What for?')).to_have_value('Cab home')
+    # activity: others' changes are flagged until read, your own never are
+    droid.goto(info['site'] + '#/'); expect(droid.get_by_text(' new', exact=False).first).to_be_visible(); shot(droid, '21-home-new'); droid.locator('a.row').first.click(); droid.get_by_role('link', name='Activity').click()
+    expect(droid.get_by_text('Nash updated Cab home')).to_be_visible(); expect(droid.get_by_text('Nash recorded Farid paying Nash')).to_be_visible(); expect(droid.locator('li', has_text='You added Cab home').locator('.new')).to_have_count(0); expect(droid.locator('li', has_text='Nash updated Cab home').locator('.new')).to_have_count(1); shot(droid, '22-activity'); fits(droid)
+    droid.get_by_label('Back').click(); expect(droid.get_by_role('link', name='Activity')).to_be_visible(); expect(droid.locator('.new')).to_have_count(0)
     # history, delete, restore
     expect(ios.get_by_text('Added by Wei Ling,')).to_be_visible(); expect(ios.get_by_text('Last updated by you,')).to_be_visible(); ios.get_by_role('button', name='See what changed').click(); expect(ios.get_by_text('Wei Ling added this')).to_be_visible(); expect(ios.get_by_text('Name: Cab to Woodlands → Cab home')).to_be_visible(); ios.get_by_text('History').scroll_into_view_if_needed(); shot(ios, '16-bill'); fits(ios)
     ios.get_by_role('button', name='Delete this').click(); expect(ios.locator('a.row')).to_have_count(2); ios.get_by_role('button', name='Show deleted').click(); ios.locator('.gone a').click(); ios.get_by_role('button', name='Restore this').click(); expect(ios.locator('a.row')).to_have_count(3)
