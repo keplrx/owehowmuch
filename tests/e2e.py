@@ -61,8 +61,13 @@ try:
     droid.get_by_role('button', name='Add bill').click(); expect(droid.get_by_role('alert')).to_contain_text('don’t add up')
     vals.nth(2).fill('30'); fault('fail'); droid.get_by_role('button', name='Add bill').click(); expect(droid.get_by_role('alert')).to_be_visible(); droid.get_by_role('button', name='Add bill').click()
     expect(droid.locator('a.row')).to_have_count(2); shot(droid, '12-group-android'); fits(droid)
+    # switching split type keeps an uneven split, and going back restores exactly what was typed
+    droid.get_by_role('button', name='Add a bill').click(); droid.get_by_label('How much?').fill('45.50'); v = droid.locator('.val'); T = lambda n: droid.get_by_role('radio', name=n).check(); V = lambda: [x.input_value() for x in v.all()]
+    T('Amounts'); v.nth(0).fill('10'); v.nth(1).fill('5.50'); v.nth(2).fill('30'); T('Percent'); assert V() == ['21.98', '12.09', '65.93'], V(); expect(droid.locator('.left')).to_have_text(''); T('Shares'); assert V() == ['20', '11', '60'], V()
+    T('Equally'); T('Amounts'); assert V() == ['10', '5.50', '30'], V(); T('Shares'); v.nth(0).fill('60'); T('Amounts'); assert V()[1] == '3.82' and V()[0] == V()[2], V(); droid.get_by_label('How much?').fill('131'); assert V() == ['60.00', '11.00', '60.00'], V(); shot(droid, '11b-switched')
+    droid.get_by_label('How much?').fill(''); droid.go_back()
     # percent and shares forms fit and add up
-    droid.get_by_role('button', name='Add a bill').click(); droid.get_by_label('How much?').fill('0.10'); droid.get_by_role('radio', name='Percent').check(); expect(droid.locator('.left')).to_have_text(''); fits(droid); droid.get_by_role('radio', name='Shares').check(); expect(droid.locator('.val').first).to_have_value('1'); fits(droid); droid.go_back()
+    droid.get_by_role('button', name='Add a bill').click(); droid.get_by_label('How much?').fill('0.10'); droid.get_by_role('radio', name='Equally').check(); droid.get_by_role('checkbox').nth(0).uncheck(); droid.get_by_role('checkbox').nth(0).check(); droid.get_by_role('radio', name='Percent').check(); expect(droid.locator('.left')).to_have_text(''); fits(droid); droid.get_by_role('radio', name='Shares').check(); expect(droid.locator('.val').first).to_have_value('1'); fits(droid); droid.go_back()
     # settle up; other phone gets it
     ios.get_by_label('Refresh').click(); expect(ios.locator('a.row')).to_have_count(2)
     ios.get_by_role('button', name='Settle up: Farid owes you').click(); shot(ios, '13-settle'); ios.get_by_role('button', name='Record payment').click(); expect(ios.locator('a.row')).to_have_count(3); expect(ios.get_by_text('Farid owes you')).to_have_count(0); shot(ios, '14-group-ios'); fits(ios)

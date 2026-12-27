@@ -8,6 +8,7 @@ Stage 1, December 2026.
 |---|---|---|
 | Phone app | Every screen. Plain HTML, CSS and JavaScript, no framework and no build step | `docs/` on GitHub Pages |
 | Shared maths | Reads amounts, splits bills, works out balances. The same file runs on phone and server, so they can't disagree by a cent | `docs/core.js`, copied to `backend/Core.gs` |
+| Split switcher | Carries a split between Equally, Amounts, Percent and Shares. The last split you typed is the original; other views are worked out from it, so switching never resets it | `docs/splits.js`, phone only |
 | Backend | Checks who you are, checks every bill, saves it | `backend/Code.gs` in Apps Script |
 | Data | One Google Sheet, readable columns plus a `json` column the app uses | Your Drive |
 | Backups | A copy every night, newest 14 kept | Drive folder `OweHowMuch backups` |

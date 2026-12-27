@@ -1,6 +1,6 @@
 # Independent review (stage 1)
 
-> **Afterwards:** findings 1 to 13, 15 and 16 were fixed. 14 is partly fixed: people you left out stay out, but switching split type still starts from an even split. The serious ones have tests in `tests/e2e.py` and `tests/backend.test.js`. Line numbers below refer to the code before the fixes.
+> **Afterwards:** all 16 findings were fixed. The serious ones have tests in `tests/e2e.py` and `tests/backend.test.js`. Line numbers below refer to the code before the fixes.
 
 Method: read all the code; ran `npm test` (46 pass) and `tests/e2e.py` (pass); then about 20 Playwright probes in Chromium against the dev server (scripts in `/tmp/review`). Nothing was run on real Google, a real iPhone or a real Android phone.
 "Confirmed" means I reproduced it. Fixes marked (tried) were tested by serving a patched `app.js`; the repo is unchanged.

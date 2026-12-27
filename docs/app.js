@@ -308,21 +308,17 @@
     if (!d.ready) {
       d.ready = true;
       ids.forEach(function (p) { d.on[p] = e ? e.splitInput[p] > 0 : true; });
-      if (e) ids.forEach(function (p) { var v = e.splitInput[p] || 0; d.val[p] = d.type === 'exact' ? (v ? Core.plain(v, cur) : '') : d.type === 'percent' ? pct(v) : String(v); });
+      if (e) ids.forEach(function (p) { var v = e.splitInput[p] || 0; d.val[p] = d.type === 'exact' ? (v ? Core.plain(v, cur) : '') : d.type === 'percent' ? Splits.pct(v) : String(v); });
     }
-    function pct(bp) { return bp ? Core.plain(bp, 'SGD').replace(/\.?0+$/, '') : ''; }
-    function input() { // what the server will be sent, or throws a readable reason
-      var out = {};
-      ids.forEach(function (p) {
-        if (d.type === 'equal') { if (d.on[p]) out[p] = 1; return; }
-        var t = String(d.val[p] || '').trim(), v;
-        if (!t) return;
-        v = d.type === 'exact' ? Core.parseAmount(t, cur) : d.type === 'percent' ? Core.parseAmount(t, 'SGD') : /^\d{1,4}$/.test(t) ? +t : null;
-        if (v === null) throw { message: 'Check the number for ' + name(p, true) + '.' };
-        if (v) out[p] = v;
-      });
-      return out;
+    if (!d.src) typed();
+    function typed() { d.src = { type: d.type, val: Object.assign({}, d.val), on: Object.assign({}, d.on) }; } // someone changed the split itself
+    function view(t) { var v = Splits.show(d.src, t, ids, Core.parseAmount(d.amount, cur), cur, d.id); d.type = t; d.val = v.val; d.on = v.on; drawWho(); }
+    function newTotal() {
+      if (d.type === 'exact' && d.src.type !== 'exact') return view('exact'); // these amounts came from a rule, so apply it to the new total
+      if (d.type === 'percent' || d.type === 'shares') typed();               // these don't depend on the total: keep what's shown
+      recalc();
     }
+    function input() { return Splits.read(d, ids, cur, function (p) { throw { message: 'Check the number for ' + name(p, true) + '.' }; }); } // what the server is sent
     var left = h('div', { class: 'left', 'aria-live': 'polite' }), whoBox = h('div');
     function recalc() {
       var amt = Core.parseAmount(d.amount, cur), inp, got = {}, msg = '';
@@ -330,7 +326,7 @@
         inp = input();
         var t = Object.keys(inp).reduce(function (s, p) { return s + inp[p]; }, 0);
         if (d.type === 'exact' && amt && t !== amt) msg = t < amt ? Core.format(amt - t, cur) + ' left to assign' : Core.format(t - amt, cur) + ' too much';
-        else if (d.type === 'percent' && t !== 10000) msg = t < 10000 ? pct(10000 - t) + '% left to assign' : pct(t - 10000) + '% too much';
+        else if (d.type === 'percent' && t !== 10000) msg = t < 10000 ? Splits.pct(10000 - t) + '% left to assign' : Splits.pct(t - 10000) + '% too much';
         else if (amt) got = Core.split(amt, d.type, inp, d.id);
       } catch (x) { msg = amt ? x.message : ''; }
       left.textContent = msg;
@@ -339,24 +335,11 @@
     function drawWho() {
       whoBox.replaceChildren.apply(whoBox, ids.map(function (p) {
         var got = h('span', { class: 'got amt', 'data-p': p });
-        if (d.type === 'equal') return h('div', { class: 'who' }, h('label', {}, h('input', { type: 'checkbox', checked: !!d.on[p], onchange: function (ev) { d.on[p] = ev.target.checked; recalc(); } }), name(p)), got);
+        if (d.type === 'equal') return h('div', { class: 'who' }, h('label', {}, h('input', { type: 'checkbox', checked: !!d.on[p], onchange: function (ev) { d.on[p] = ev.target.checked; typed(); recalc(); } }), name(p)), got);
         return h('div', { class: 'who' }, h('label', { for: 'v-' + p }, name(p)), d.type === 'exact' ? null : got,
-          h('input', { class: 'val', id: 'v-' + p, value: d.val[p] || '', inputmode: d.type === 'shares' ? 'numeric' : 'decimal', autocomplete: 'off', placeholder: '0', oninput: function (ev) { d.val[p] = ev.target.value; recalc(); } }), d.type === 'percent' ? '%' : null);
+          h('input', { class: 'val', id: 'v-' + p, value: d.val[p] || '', inputmode: d.type === 'shares' ? 'numeric' : 'decimal', autocomplete: 'off', placeholder: '0', oninput: function (ev) { d.val[p] = ev.target.value; typed(); recalc(); } }), d.type === 'percent' ? '%' : null);
       }));
       recalc();
-    }
-    function setType(t) { // carry the current split over, so nobody starts from a blank list
-      var amt = Core.parseAmount(d.amount, cur), who = {}, now = null;
-      try { who = input(); if (amt) now = Core.split(amt, d.type, who, d.id); } catch (x) { now = null; }
-      if (!Object.keys(who).length) ids.forEach(function (p) { if (d.on[p]) who[p] = 1; }); // blank or unreadable: keep whoever was in
-      if (!Object.keys(who).length) ids.forEach(function (p) { who[p] = 1; });
-      ids.forEach(function (p) { d.on[p] = !!who[p]; });
-      if (t !== 'equal') {
-        var even = {}; Object.keys(who).forEach(function (p) { even[p] = 1; });
-        var bp = Core.split(10000, 'equal', even, d.id);
-        ids.forEach(function (p) { d.val[p] = !who[p] ? '' : t === 'exact' ? (now ? Core.plain(now[p] || 0, cur) : '') : t === 'percent' ? pct(bp[p]) : '1'; });
-      }
-      d.type = t; drawWho();
     }
     var form = h('form', { novalidate: true, onsubmit: function (ev) {
       ev.preventDefault();
@@ -374,12 +357,12 @@
       var print = JSON.stringify(ex); if (d.print !== print) { d.print = print; d.op = Api.newId(); }
       save(form, { action: 'saveExpense', expense: ex, baseVersion: d.base, opId: d.op }, { key: key, d: d, edit: '/edit/' + d.id, say: e ? 'Bill changed' : 'Bill added', to: function () { return e ? '/b/' + e.id : '/g/' + g.id; } });
     } },
-      h('div', {}, h('label', { for: 'amount' }, 'How much?'), h('div', { class: 'money' }, h('span', {}, Core.CURRENCIES[cur][1]), h('input', { id: 'amount', value: d.amount, inputmode: Core.CURRENCIES[cur][0] ? 'decimal' : 'numeric', autocomplete: 'off', placeholder: Core.plain(0, cur), oninput: function (ev) { d.amount = ev.target.value; recalc(); } }))),
+      h('div', {}, h('label', { for: 'amount' }, 'How much?'), h('div', { class: 'money' }, h('span', {}, Core.CURRENCIES[cur][1]), h('input', { id: 'amount', value: d.amount, inputmode: Core.CURRENCIES[cur][0] ? 'decimal' : 'numeric', autocomplete: 'off', placeholder: Core.plain(0, cur), oninput: function (ev) { d.amount = ev.target.value; newTotal(); } }))),
       h('div', {}, h('label', { for: 'desc' }, 'What for?'), h('input', { id: 'desc', value: d.description, maxlength: 120, autocomplete: 'off', placeholder: 'Dinner, cab, tickets', oninput: function (ev) { d.description = ev.target.value; } })),
       h('div', { class: 'two' },
         h('div', {}, h('label', { for: 'payer' }, 'Who paid?'), multi ? h('p', {}, listed(Object.keys(e.payers).map(function (p) { return name(p); }))) : h('select', { id: 'payer', onchange: function (ev) { d.payer = ev.target.value; } }, options(ids, d.payer))),
         h('div', {}, h('label', { for: 'date' }, 'When?'), h('input', { id: 'date', type: 'date', value: d.date, oninput: function (ev) { d.date = ev.target.value; } }))),
-      h('fieldset', {}, h('legend', {}, 'Split how?'), h('div', { class: 'seg' }, [['equal', 'Equally'], ['exact', 'Amounts'], ['percent', 'Percent'], ['shares', 'Shares']].map(function (o) { return h('label', {}, h('input', { type: 'radio', name: 'type', value: o[0], checked: d.type === o[0], onchange: function () { setType(o[0]); } }), h('span', {}, o[1])); })), left, whoBox),
+      h('fieldset', {}, h('legend', {}, 'Split how?'), h('div', { class: 'seg' }, [['equal', 'Equally'], ['exact', 'Amounts'], ['percent', 'Percent'], ['shares', 'Shares']].map(function (o) { return h('label', {}, h('input', { type: 'radio', name: 'type', value: o[0], checked: d.type === o[0], onchange: function () { view(o[0]); } }), h('span', {}, o[1])); })), left, whoBox),
       h('div', {}, h('label', { for: 'note' }, 'Note (optional)'), h('textarea', { id: 'note', rows: 2, maxlength: 500, value: d.note, oninput: function (ev) { d.note = ev.target.value; } })),
       errBox(), h('button', { class: 'btn', type: 'submit' }, e ? 'Save changes' : 'Add bill'));
     show(topBar(e ? 'Edit bill' : 'Add to ' + g.name, e ? '/b/' + e.id : '/g/' + g.id), form);
