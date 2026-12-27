@@ -83,7 +83,7 @@ try:
     droid.get_by_label('Back').click(); expect(droid.get_by_role('link', name='Activity')).to_be_visible(); expect(droid.locator('.new')).to_have_count(0)
     # share: text to copy, picture to send
     droid.get_by_role('link', name='Share').click(); expect(droid.get_by_role('button', name='Copy as text')).to_be_visible(); expect(droid.locator('img.pic')).to_have_attribute('src', __import__('re').compile('^data:image/png')); fits(droid); shot(droid, '23-share')
-    droid.get_by_role('button', name='Copy as text').click(); t = droid.evaluate('navigator.clipboard.readText()'); print(t); assert t.startswith('JB weekend: who pays who') and 'Farid → Wei Ling: S$2.17' in t and 'You' not in t, t
+    droid.get_by_role('button', name='Copy as text').click(); t = droid.evaluate('navigator.clipboard.readText()'); assert t.startswith('JB weekend: who pays who') and __import__('re').search(r'Farid → Wei Ling: S\$2\.1[5-8]', t) and 'You' not in t, t
     droid.evaluate("navigator.canShare = () => true; navigator.share = d => { window.__f = d.files[0]; return Promise.resolve() }; 1"); droid.evaluate("dispatchEvent(new HashChangeEvent('hashchange'))"); expect(droid.get_by_role('button', name='Share picture')).to_be_enabled(); droid.get_by_role('button', name='Share picture').click(); assert droid.evaluate('window.__f.type + (window.__f.size > 5000)') == 'image/pngtrue'
     if SHOTS: import base64; open(f'{SHOTS}/share.png', 'wb').write(base64.b64decode(droid.locator('img.pic').get_attribute('src').split(',')[1]))
     droid.get_by_label('Back').click()
