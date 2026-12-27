@@ -335,6 +335,7 @@
             var v = j.rates[cur] / j.rates[to];
             if (!(v > 0)) return tell('Google has no rate for this right now. Type one in.');
             d.rate = rate.value = String(+v.toPrecision(4)).indexOf('e') < 0 ? String(+v.toPrecision(4)) : v.toFixed(8); tell();
+            if (document.activeElement === rate) rate.select(); // already in the box: typing replaces it, not adds to it
             eg.textContent += ' Cards and money changers will differ a little.';
           }, function (x) { if (x.code !== 'auth') tell(x.message); }).finally(function () { b.disabled = false; b.textContent = 'Use Google’s rate'; });
         } }, 'Use Google’s rate')),
