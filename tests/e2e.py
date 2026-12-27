@@ -156,10 +156,15 @@ try:
     # a half-written bill in dollars, then the rate moves, then converting stops
     plus('5.90', 'Taxi', other=True); x.get_by_label('Back').click(); x.get_by_role('link', name='Change rate').click(); x.get_by_label('Exchange rate').fill('3.3'); x.get_by_role('button', name='Save rate').click()
     x.get_by_role('button', name='Add a bill').click(); expect(x.get_by_text('= RM19.47 at S$1 = RM3.30')).to_be_visible(); expect(x.get_by_label('How much?')).to_have_value('5.90'); x.get_by_label('Back').click()
-    # Google answers late: what was typed since then stays
-    x.get_by_role('link', name='Change rate').click(); x.route('**/exec', lambda r: (time.sleep(1), r.continue_()), times=1); x.get_by_role('button', name='Use Google').click(); x.get_by_label('Exchange rate').fill('3.5'); x.wait_for_timeout(1800); expect(x.get_by_label('Exchange rate')).to_have_value('3.5'); x.get_by_label('Back').click()
-    # already in the box when Google answers, then typing: replaces the rate rather than adding to it
-    x.get_by_role('link', name='Change rate').click(); x.get_by_role('button', name='Use Google').click(); x.get_by_label('Exchange rate').focus(); expect(x.get_by_label('Exchange rate')).to_have_value('3.199'); x.keyboard.type('3.5'); expect(x.get_by_label('Exchange rate')).to_have_value('3.5'); x.get_by_label('Back').click()
+    # Google's answer is held back, then let go at a chosen moment
+    def ask_google():
+        held = []; x.get_by_role('link', name='Change rate').click(); x.route('**/exec', lambda r: held.append(r), times=1); x.get_by_role('button', name='Use Google').click()
+        while not held: x.wait_for_timeout(20)
+        return held[0]
+    # typed before the answer comes: what was typed stays
+    r = ask_google(); x.get_by_label('Exchange rate').fill('3.5'); r.continue_(); expect(x.get_by_role('button', name='Use Google')).to_be_enabled(); expect(x.get_by_label('Exchange rate')).to_have_value('3.5'); x.get_by_label('Back').click()
+    # in the box but not typed yet: typing replaces Google's rate rather than adding to it
+    r = ask_google(); x.get_by_label('Exchange rate').focus(); r.continue_(); expect(x.get_by_label('Exchange rate')).to_have_value('3.199'); x.keyboard.type('3.5'); expect(x.get_by_label('Exchange rate')).to_have_value('3.5'); x.get_by_label('Back').click()
     x.get_by_role('link', name='Change rate').click(); x.get_by_role('button', name='Stop converting').click(); x.get_by_role('button', name='Add a bill').click(); expect(x.get_by_label('How much?')).to_have_value('19.47'); expect(x.get_by_role('radio', name='SGD')).to_have_count(0); expect(x.locator('.who')).to_have_count(3)
     # flipping the currency there and back leaves typed amounts alone
     x.get_by_label('Back').click(); x.get_by_role('link', name='Convert').click(); x.get_by_label('Exchange rate').fill('3.2'); x.get_by_role('button', name='Save rate').click(); x.get_by_role('button', name='Add a bill').click(); x.get_by_label('How much?').fill('1500'); x.get_by_role('radio', name='Amounts').check(force=True)
